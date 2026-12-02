@@ -1,0 +1,346 @@
+---
+title: PUT/GET ระหว่าง S7-1500 สองตัว · ทดลองบน PLCSIM Advanced แบบ Step by Step พร้อม 2 จุดที่ทำให้ GET เงียบ
+summary: สอนทำ PUT/GET ระหว่าง S7-1500 สองตัวที่จำลองบน PLCSIM Advanced V7.0 ตั้ง S7 connection เขียน FB ด้วย SCL พิสูจน์ผลจริงทั้งขาอ่านและขาเขียน พร้อม 2 จุดที่ทำให้ GET ไม่ได้ข้อมูลทั้งที่ compile ผ่าน
+date: 2026-12-02
+category: plc
+tags: [S7-1500, PUT/GET, S7 connection, SCL, TIA Portal V20, PLCSIM Advanced, Simulation]
+lang: th
+cover: ./cover.webp
+coverAlt: ภาพปก PUT/GET ระหว่าง S7-1500 สองตัวบน PLCSIM Advanced มีภาพจริงของหน้าต่าง Connection information ที่ขึ้น Connected ตาราง DB_Link ในโหมด Monitor ที่ GET อ่านระดับน้ำได้ และโลโก้ TIA Portal V20 กับ PLCSIM Advanced
+draft: false
+---
+
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+
+งานจริงในโรงงานมักมี PLC มากกว่าหนึ่งตัวครับ
+ตัวหนึ่งคุมเครื่อง อีกตัวคุมไลน์ แล้ววันหนึ่งก็มีคนถามว่า **"ให้ PLC ตัวนี้อ่านค่าจากตัวนั้นได้ไหม โดยไม่ต้องผ่าน SCADA"**
+
+คำตอบที่ง่ายที่สุดบน S7-1500 คือ **PUT/GET** ครับ
+บทความนี้เราทำให้ดูตั้งแต่ศูนย์ ด้วย PLC จำลองสองตัวบน PLCSIM Advanced ในคอมเครื่องเดียว
+
+- **PLC_TankPlant** (10.0.1.10) คือ PLC ถังน้ำ 3 ใบจาก[บทความก่อน](/blog/s7-1500-pid-compact-plcsim-advanced-ignition) ทำหน้าที่เป็น **Server**
+- **PLC_LineCtrl** (10.0.1.11) คือ PLC ตัวใหม่ ทำหน้าที่เป็น **Client** ที่ใช้ GET อ่านระดับน้ำทุก 500 ms และใช้ PUT เขียน Setpoint กลับไป
+
+ทุกภาพในบทความนี้เป็นภาพจริงจากเครื่องที่ระบบรันอยู่ครับ
+และเราจะเล่าตรง ๆ ว่ารอบแรกมันไม่ทำงาน เพราะอะไร
+
+<Quote en="Two PLCs, one laptop, zero cables." kicker="// PUT · GET · S7 CONNECTION">
+PLC สองตัว คอมเครื่องเดียว **ไม่ต้องมีสายแลนสักเส้น**
+</Quote>
+
+<StatStrip items={[
+  { value: '2', label: 'CPU 1516-3 PN/DP บน PLCSIM Advanced V7.0' },
+  { value: '500', unit: 'ms', label: 'รอบที่ GET อ่านระดับน้ำ 3 ถัง + Heartbeat' },
+  { value: '3', label: 'Setpoint ที่ PUT เขียนกลับไปในครั้งเดียว' },
+  { value: '2', label: 'จุดที่ทำให้ GET เงียบทั้งที่ compile ผ่าน' },
+]} />
+
+## PUT/GET คืออะไร
+
+PUT/GET เป็นคำสั่งสื่อสารแบบ **S7 communication** ครับ ฝั่งที่เรียกคำสั่งเรียกว่า Client ฝั่งที่ถูกอ่านหรือถูกเขียนเรียกว่า Server
+
+| คำสั่ง | ทำอะไร | ฝั่ง Server ต้องเขียนโปรแกรมไหม |
+|---|---|---|
+| **GET** | อ่านข้อมูลจากพื้นที่ของ PLC อีกตัวมาเก็บในตัวเรา | ไม่ต้อง |
+| **PUT** | เขียนข้อมูลจากตัวเราไปลงพื้นที่ของ PLC อีกตัว | ไม่ต้อง |
+
+จุดเด่นคือ **ฝั่ง Server ไม่ต้องเขียนโปรแกรมเลย** แค่เปิดสิทธิ์ให้เข้าถึงแบบ PUT/GET และให้ DB ที่ถูกอ่านใช้ address แบบเดิม (ไม่ optimized)
+นี่คือเหตุผลที่ PUT/GET ยังถูกใช้มาก โดยเฉพาะตอนที่ PLC ฝั่ง Server เป็นของผู้ขายเครื่องที่เราไม่อยากแก้โปรแกรม
+
+<Callout type="safety" title="PUT/GET เปิดประตูให้ใครก็ได้ในวงแลน">
+การเปิด PUT/GET แปลว่าอุปกรณ์ใดก็ตามที่ต่อถึง PLC ทางเครือข่ายสามารถอ่านและเขียนพื้นที่หน่วยความจำได้โดยไม่ต้องยืนยันตัวตน
+ในบทความนี้เราเปิดบน PLC จำลองเท่านั้น งานจริงควรเปิดเฉพาะตัวที่จำเป็น แยกวงเครือข่าย และพิจารณาทางเลือกที่ปลอดภัยกว่าอย่าง OPC UA หรือ TSEND_C/TRCV_C
+</Callout>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'TIA Portal V20 (STEP 7 Professional)',
+  'S7-PLCSIM Advanced V7.0 ที่มี License รันได้ 2 instance พร้อมกัน',
+  'PLCSIM Advanced ตั้งเป็นโหมด PLCSIM Virtual Eth. Adapter (TCP/IP) เพื่อให้ทั้งสอง instance มี IP จริงในวงเดียวกัน',
+  'PLC ฝั่ง Server ที่รันอยู่แล้ว ในบทความนี้ใช้ PLC_TankPlant จากบทความก่อน',
+  'IP วงที่ไม่ชนกับวงแลนของออฟฟิศ ในบทความนี้ใช้ 10.0.1.x',
+]} />
+
+## ขั้นที่ 1 · เตรียมฝั่ง Server (PLC_TankPlant)
+
+ฝั่ง Server มีงานแค่ 2 อย่างครับ
+
+### 1.1 เปิด Permit access with PUT/GET
+
+เปิด **Device configuration** ของ CPU → **Properties** → **Protection & Security** → **Connection mechanisms**
+ติ๊ก **Permit access with PUT/GET communication from remote partner** แล้ว compile และ download
+
+![หน้า Connection mechanisms ใน TIA Portal V20 ที่ติ๊ก Permit access with PUT/GET communication from remote partner ไว้](./server-put-get.webp)
+
+ถ้าลืมข้อนี้ ฝั่ง Client จะได้ ERROR กลับมาทุกครั้งที่ GET หรือ PUT
+
+### 1.2 จด offset ของข้อมูลที่จะอ่านและเขียน
+
+PUT/GET อ้างข้อมูลด้วย **address ตรง ๆ** เช่น `DB1.DBX8.0` ไม่ได้อ้างด้วยชื่อ
+DB ที่ถูกอ่านจึงต้อง**ปิด Optimized block access** เพื่อให้มีคอลัมน์ Offset ให้เห็น
+
+![ตาราง DB_HMI ของ PLC_TankPlant ที่มีคอลัมน์ Offset ให้เห็น Tank1.SP อยู่ที่ 4.0 Tank1.PV อยู่ที่ 8.0 Tank2 เริ่มที่ 34.0 Tank3 เริ่มที่ 66.0 และ Heartbeat อยู่ที่ 98.0](./server-db-offsets.webp)
+
+จากตารางนี้ เราได้ address ที่จะใช้ทั้งหมดครับ
+
+| ข้อมูล | Offset | ใช้กับ | Pointer ที่ใส่ใน SCL |
+|---|---|---|---|
+| Tank1.SP | 4.0 | PUT | `P#DB1.DBX4.0 REAL 1` |
+| Tank1.PV | 8.0 | GET | `P#DB1.DBX8.0 REAL 1` |
+| Tank2.SP | 36.0 | PUT | `P#DB1.DBX36.0 REAL 1` |
+| Tank2.PV | 40.0 | GET | `P#DB1.DBX40.0 REAL 1` |
+| Tank3.SP | 68.0 | PUT | `P#DB1.DBX68.0 REAL 1` |
+| Tank3.PV | 72.0 | GET | `P#DB1.DBX72.0 REAL 1` |
+| Heartbeat | 98.0 | GET | `P#DB1.DBX98.0 DINT 1` |
+
+<Callout type="tip" title="ทำไมต้องอ่าน Heartbeat ด้วย">
+ระดับน้ำอาจนิ่งอยู่ที่ค่าเดิมนาน ๆ เราเลยแยกไม่ออกว่าข้อมูลยังมาอยู่หรือการสื่อสารค้าง
+Heartbeat เป็นตัวนับที่ PLC ฝั่ง Server บวกเพิ่มตลอด ถ้าค่านี้หยุดเดิน เรารู้ทันทีว่าลิงก์มีปัญหา
+</Callout>
+
+## ขั้นที่ 2 · สร้าง PLC ฝั่ง Client (PLC_LineCtrl)
+
+สร้างโปรเจกต์ใหม่ เพิ่ม CPU 1516-3 PN/DP แล้วตั้ง IP ของ PROFINET interface X1 เป็น **10.0.1.11** subnet 255.255.255.0
+ใน PLCSIM Advanced สร้าง instance ใหม่ชื่อ **LineCtrl** ในโหมด TCP/IP Multiple Adapter เราจะมี PLC จำลอง 2 ตัวรันคู่กัน
+
+![Control Panel ของ S7-PLCSIM Advanced V7.0 ในโหมด TCP/IP Multiple Adapter มี 2 Active PLC Instance คือ TankPlant ที่ 10.0.1.10 และ LineCtrl ที่ 10.0.1.11](./plcsim-two-instances.webp)
+
+ฝั่ง Client ไม่ต้องเปิด PUT/GET ครับ เพราะเป็นฝั่งที่เรียกคำสั่งเอง
+
+## ขั้นที่ 3 · สร้าง S7 connection
+
+PLC_TankPlant อยู่คนละโปรเจกต์ เราจึงสร้าง connection แบบ **Unspecified partner**
+
+1. เปิด **Devices & networks** → แท็บ **Connections**
+2. คลิกขวาที่ CPU → **Add new connection** → เลือกชนิด **S7 connection** และ Partner เป็น **Unspecified**
+3. ตั้ง **Local ID** เป็น `100` (hex) ค่านี้คือ `ID := 16#100` ที่เราจะใส่ในคำสั่ง GET และ PUT
+4. ในหน้า **General** ใส่ Address ของ Partner เป็น **10.0.1.10**
+
+![หน้า General ของ S7_Connection_1 ฝั่ง Local เป็น PLC_LineCtrl ผ่าน PROFINET interface X1 ที่ 10.0.1.11 ฝั่ง Partner เป็น Unknown ที่ Address 10.0.1.10](./conn-general.webp)
+
+### 3.1 จุดที่ 1 · TSAP ของ Partner ต้องเป็น 03.01
+
+นี่คือจุดแรกที่ทำให้ GET ของเราไม่ได้ข้อมูลครับ
+
+เมื่อ Partner เป็น Unspecified ค่าเริ่มต้นของ TIA คือ Rack/slot `0 / 0` ทำให้ TSAP ของ Partner เป็น **03.00**
+แต่ CPU ของ S7-1500 อยู่ที่ **slot 1** เสมอ TSAP ที่ถูกต้องจึงต้องเป็น **03.01**
+
+ไปที่ **Address details** แล้วแก้ Rack/slot ของ Partner เป็น `0` และ `1` ให้ TSAP ขึ้นเป็น **03.01**
+
+![หน้า Address details ที่ฝั่ง Partner ตั้ง Rack/slot เป็น 0 และ 1 Connection resource เป็น 03 และ TSAP เป็น 03.01](./conn-address-tsap.webp)
+
+| ค่า | ความหมาย |
+|---|---|
+| `03` (ตัวหน้า) | Connection resource ของ S7 communication |
+| `01` (ตัวหลัง) | Rack 0 กับ Slot 1 (rack × 32 + slot) |
+
+<Callout type="note" title="ถ้าเป็น S7-300 ล่ะ">
+S7-300 มี CPU อยู่ที่ slot 2 TSAP จะเป็น 03.02 ส่วน S7-400 ขึ้นกับว่า CPU เสียบอยู่ slot ไหน
+จำง่าย ๆ ว่า **ตัวเลขหลังจุดคือเลข slot ของ CPU ฝั่ง Server**
+</Callout>
+
+หน้า **Special connection properties** จะติ๊ก **Active connection establishment** ไว้ให้และแก้ไม่ได้ เพราะ TSAP ขึ้นต้นด้วย 03
+แปลว่า PLC_LineCtrl เป็นฝ่ายเปิด connection ไปหา PLC_TankPlant เอง ซึ่งเป็นสิ่งที่เราต้องการ
+
+## ขั้นที่ 4 · เขียนโปรแกรมฝั่ง Client ด้วย SCL
+
+### 4.1 DB_Link เก็บค่าที่อ่านได้และสถานะ
+
+```text
+DATA_BLOCK "DB_Link"   (ไม่ optimized)
+  Level1, Level2, Level3   : Real    // ระดับน้ำที่ GET อ่านมา
+  RemoteHeartbeat          : DInt    // Heartbeat ของ PLC_TankPlant
+  SP1, SP2, SP3            : Real    // Setpoint ที่จะ PUT ไป (ค่าเริ่ม 2.5, 3.0, 3.0)
+  SendSP                   : Bool    // ตั้งเป็น TRUE เพื่อสั่ง PUT หนึ่งครั้ง
+  GetOK, GetError          : Bool
+  GetStatus                : Word
+  GetCount                 : DInt    // นับจำนวนครั้งที่ GET สำเร็จ
+  PutDone, PutError        : Bool
+  PutStatus                : Word
+  PutCount                 : DInt
+```
+
+### 4.2 FB_Link เรียก GET ทุก 500 ms และ PUT เมื่อสั่ง
+
+```pascal
+FUNCTION_BLOCK "FB_Link"
+   VAR
+      tPoll : TON_TIME;
+      getLevels : GET;
+      putSP : PUT;
+      pollPulse : Bool;
+   END_VAR
+
+BEGIN
+	// 500 ms poll pulse: latch Q into a bit, the bit restarts the timer on the next scan
+	#tPoll(IN := NOT #pollPulse, PT := T#500MS);
+	#pollPulse := #tPoll.Q;
+
+	// GET: read 3 levels and the heartbeat from DB1 of the remote PLC (connection ID 16#100)
+	#getLevels(REQ := #pollPulse,
+	           ID := 16#100,
+	           ADDR_1 := P#DB1.DBX8.0 REAL 1,
+	           ADDR_2 := P#DB1.DBX40.0 REAL 1,
+	           ADDR_3 := P#DB1.DBX72.0 REAL 1,
+	           ADDR_4 := P#DB1.DBX98.0 DINT 1,
+	           RD_1 := "DB_Link".Level1,
+	           RD_2 := "DB_Link".Level2,
+	           RD_3 := "DB_Link".Level3,
+	           RD_4 := "DB_Link".RemoteHeartbeat);
+	IF #getLevels.NDR THEN
+	    "DB_Link".GetOK := TRUE;
+	    "DB_Link".GetCount := "DB_Link".GetCount + 1;
+	END_IF;
+	IF #getLevels.ERROR THEN
+	    "DB_Link".GetOK := FALSE;
+	    "DB_Link".GetError := TRUE;
+	    "DB_Link".GetStatus := #getLevels.STATUS;
+	END_IF;
+
+	// PUT: write the 3 setpoints once when SendSP is set
+	#putSP(REQ := "DB_Link".SendSP,
+	       ID := 16#100,
+	       ADDR_1 := P#DB1.DBX4.0 REAL 1,
+	       ADDR_2 := P#DB1.DBX36.0 REAL 1,
+	       ADDR_3 := P#DB1.DBX68.0 REAL 1,
+	       SD_1 := "DB_Link".SP1,
+	       SD_2 := "DB_Link".SP2,
+	       SD_3 := "DB_Link".SP3);
+	IF #putSP.DONE THEN
+	    "DB_Link".PutDone := TRUE;
+	    "DB_Link".PutError := FALSE;
+	    "DB_Link".PutCount := "DB_Link".PutCount + 1;
+	    "DB_Link".SendSP := FALSE;
+	END_IF;
+	IF #putSP.ERROR THEN
+	    "DB_Link".PutError := TRUE;
+	    "DB_Link".PutStatus := #putSP.STATUS;
+	    "DB_Link".SendSP := FALSE;
+	END_IF;
+END_FUNCTION_BLOCK
+```
+
+![FB_Link ใน TIA Portal V20 ส่วน Static มี tPoll, getLevels, putSP และ pollPulse ด้านล่างเป็นโค้ด SCL ที่เรียก GET ด้วย REQ := #pollPulse](./fb-link-code.webp)
+
+แล้วเรียก `"IDB_Link"();` ใน OB แบบ Program cycle
+
+สิ่งที่ควรสังเกตในโค้ดครับ
+
+- **REQ ทำงานที่ขอบขาขึ้น** GET จะเริ่มอ่านเมื่อ REQ เปลี่ยนจาก FALSE เป็น TRUE เท่านั้น เราจึงป้อนพัลส์ ไม่ได้ป้อน TRUE ค้าง
+- **NDR, DONE และ ERROR เป็น TRUE แค่ scan เดียว** ถ้าไม่ latch ไว้ใน DB เราจะไม่มีวันเห็นมันใน Monitor
+- **PUT ล้าง SendSP เอง** เมื่อ DONE หรือ ERROR ทำให้สั่งซ้ำได้ด้วยการตั้ง SendSP เป็น TRUE อีกครั้ง
+
+### 4.3 จุดที่ 2 · พัลส์จาก Timer ที่ Reset ตัวเอง
+
+นี่คือจุดที่สองครับ และเป็นจุดที่หาเจอยากกว่า
+
+โค้ดรอบแรกของเราเขียนพัลส์แบบที่หลายคนคุ้นมือ
+
+```pascal
+#tPoll(IN := NOT #tPoll.Q, PT := T#500MS);
+#getLevels(REQ := #tPoll.Q, ...);
+```
+
+ผลคือ **compile ผ่าน, CPU อยู่ใน RUN, Timer นับเวลาอยู่ แต่ GetCount เป็น 0 ตลอด และ GetError ก็ไม่เคยขึ้น**
+GET ไม่ได้ล้มเหลวครับ มันไม่เคยถูกสั่งให้เริ่มเลย
+
+บน S7-1500 ค่า Q และ ET ของ IEC timer จะถูกอัปเดตทุกครั้งที่โปรแกรม**อ่าน**ค่าเหล่านี้ ไม่ใช่แค่ตอนเรียก timer
+timer ที่ reset ตัวเองด้วย `NOT #tPoll.Q` จึงอาจไม่เคยส่ง Q = TRUE ให้ GET เห็นเลย
+
+วิธีแก้คือเก็บ Q ไว้ในบิตของเราเองทันทีหลังเรียก timer แล้วใช้บิตนั้นทั้ง reset timer และสั่ง GET
+
+```pascal
+#tPoll(IN := NOT #pollPulse, PT := T#500MS);
+#pollPulse := #tPoll.Q;      // บิตนี้เป็น TRUE หนึ่ง scan พอดี
+#getLevels(REQ := #pollPulse, ...);
+```
+
+<Callout type="story" title="เราหาเจอได้ยังไง">
+เราเปิดหน้า Connection information ก่อน แล้วเห็นว่า connection **Connected** อยู่แล้ว
+ถ้าสายสื่อสารพร้อมแต่ GET ไม่มีทั้ง NDR และ ERROR เลย ปัญหาต้องอยู่ที่ REQ ไม่ใช่ที่เครือข่าย
+พอเปลี่ยนเป็น pollPulse แล้ว download ใหม่ GetCount ก็เริ่มนับทันที
+</Callout>
+
+## ขั้นที่ 5 · Download แล้วตรวจว่า connection ขึ้น
+
+Compile แล้ว download ลง LineCtrl จากนั้น Go online ไปที่ **Devices & networks** → **Connections** เลือก **S7_Connection_1**
+แล้วเปิดแท็บ **Diagnostics** → **Connection information** ด้านล่าง
+
+![หน้า Connection information ของ S7_Connection_1 ขึ้น Online status เป็น Connected และ Details เป็น Established: Configured static ISO-on-TCP connection. Connection is established.](./conn-established.webp)
+
+ถ้าขึ้น **Connected** แปลว่าเครือข่าย, IP และ TSAP ถูกต้องหมดแล้ว
+ถ้ายังไม่ Connected ให้ย้อนไปตรวจขั้นที่ 3 ก่อนจะไปแก้โค้ด
+
+## ขั้นที่ 6 · พิสูจน์ผลทั้งขาอ่านและขาเขียน
+
+### 6.1 GET อ่านระดับน้ำได้จริง
+
+เปิด **DB_Link** แล้วกด **Monitor all**
+
+![ตาราง DB_Link ในโหมด Monitor ค่า Level1 3.53 Level2 2.36 Level3 3.81 RemoteHeartbeat 66244 GetOK TRUE GetCount 145 PutDone TRUE PutCount 1 และ Status ทั้งสองเป็น 16#0000](./db-link-monitor.webp)
+
+- **Level1..3** ตรงกับระดับน้ำที่ PLC_TankPlant คำนวณอยู่ และเปลี่ยนตามทุกครั้งที่ GET อ่าน
+- **RemoteHeartbeat** เดินขึ้นเรื่อย ๆ ยืนยันว่าข้อมูลใหม่จริง ไม่ได้ค้าง
+- **GetCount** เพิ่มขึ้นประมาณ 2 ครั้งต่อวินาที ตรงกับรอบ 500 ms
+
+### 6.2 PUT เขียน Setpoint ได้จริง
+
+เราตั้ง SP1..3 เป็น **3.5, 2.0 และ 4.0** แล้วตั้ง SendSP เป็น TRUE
+PutCount ขึ้นเป็น 1, PutStatus เป็น 16#0000 และ SendSP ถูกล้างเป็น FALSE เอง
+
+จากนั้นอ่านค่าใน PLC_TankPlant โดยตรงเพื่อยืนยัน
+
+```text
+DB_HMI.Tank1.SP = 3.5
+DB_HMI.Tank2.SP = 2
+DB_HMI.Tank3.SP = 4
+```
+
+Setpoint ใน PLC อีกตัวเปลี่ยนตามที่เราสั่ง และ PID_Compact ของทั้ง 3 ถังก็เริ่มพาระดับน้ำไปหาค่าใหม่
+ในภาพ Monitor ด้านบนจะเห็น Level1 ขึ้นไปที่ 3.53 และ Level3 ขึ้นไปที่ 3.81 ระหว่างทางไปหา 3.5 และ 4.0
+
+### 6.3 เทียบ DB ของ PLC สองตัวแบบบรรทัดต่อบรรทัด
+
+ภาพนี้เราเปิด TIA สองหน้าต่าง Go online กับ PLC ทั้งสองตัว แล้ว Monitor DB ของแต่ละฝั่งในเวลาเดียวกัน
+แถบ**สีฟ้า**คือค่าที่ GET อ่านจาก Server มาเก็บที่ Client แถบ**สีเขียว**คือค่าที่ PUT เขียนจาก Client ไปลง Server
+
+![DB_Link ของ PLC_LineCtrl ด้านบน และ DB_HMI ของ PLC_TankPlant ด้านล่าง แถบสีฟ้าคือแถว GET ได้แก่ Level1..3 และ RemoteHeartbeat ฝั่ง Client กับ Tank3.PV และ Heartbeat ฝั่ง Server แถบสีเขียวคือแถว PUT ได้แก่ SP1..3 ฝั่ง Client กับ Tank3.SP ฝั่ง Server ค่าตรงกันคือ Level3 4.0 กับ Tank3.PV 4.0 และ SP3 4.0 กับ Tank3.SP 4.0](./db-pair-get-put.webp)
+
+ส่วน Tank1 และ Tank2 ก็เป็นแบบเดียวกัน SP ที่ offset 4.0 และ 36.0 รับค่าจาก PUT ส่วน PV ที่ offset 8.0 และ 40.0 ถูก GET อ่านไป
+
+![DB_HMI ของ PLC_TankPlant ที่กาง Tank1 และ Tank2 แถว SP ที่ offset 4.0 และ 36.0 มีค่า 3.5 และ 2.0 ตรงกับ SP1 และ SP2 ที่ PUT ส่งมา แถว PV ที่ offset 8.0 และ 40.0 มีค่า 3.500007 และ 1.999991 ตรงกับ Level1 และ Level2 ที่ GET อ่านไป และ Heartbeat ที่ offset 98.0](./db-server-tank1-2.webp)
+
+<Callout type="tip" title="ดูค่า Heartbeat ให้เป็น">
+Heartbeat ฝั่ง Server กับ RemoteHeartbeat ฝั่ง Client จะไม่เท่ากันเป๊ะ เพราะ Server บวกเพิ่มทุกรอบ ส่วน Client อ่านทุก 500 ms
+สิ่งที่ต้องดูคือ**ค่าทั้งสองเดินไปด้วยกัน**และห่างกันไม่มาก ถ้า RemoteHeartbeat หยุดนิ่ง แปลว่า GET หยุดทำงานแล้ว
+</Callout>
+
+### 6.4 ดูผลบนหน้าจอ SCADA
+
+หน้าจอ Ignition จาก[บทความก่อน](/blog/s7-1500-pid-compact-plcsim-advanced-ignition) อ่าน PLC_TankPlant อยู่ตลอด เราจึงเห็นผลของ PUT ได้โดยไม่ต้องแก้อะไรเพิ่ม
+ป้าย SP ของแต่ละถังเปลี่ยนเป็นค่าที่ PLC_LineCtrl ส่งมา และหลังจากนั้นไม่กี่นาที ระดับน้ำทั้ง 3 ถังก็นิ่งที่ค่าใหม่
+
+![หน้าจอ Ignition Perspective ของระบบถังน้ำ 3 ใบ TK-101 อยู่ที่ 3.50 m Setpoint 3.50 TK-102 อยู่ที่ 2.00 m Setpoint 2.00 และ TK-103 อยู่ที่ 4.00 m Setpoint 4.00 ตามค่าที่ PUT ส่งมาจาก PLC_LineCtrl](./scada-after-put.webp)
+
+ค่า Setpoint ไม่ได้มาจากคนกดบนหน้าจอนี้ แต่มาจาก **PLC อีกตัวผ่าน PUT** ซึ่งเป็นภาพที่ตรงกับงานจริงมาก เช่น PLC คุมไลน์สั่งระดับให้ PLC คุมถังตามสูตรการผลิต
+
+## สรุปจุดที่ต้องระวัง
+
+| อาการ | สาเหตุที่เราเจอหรือพบบ่อย | วิธีแก้ |
+|---|---|---|
+| Connection ไม่ขึ้น Connected | TSAP ของ Partner เป็น 03.00 | แก้ Rack/slot เป็น 0/1 ให้ TSAP เป็น 03.01 |
+| Connected แล้ว แต่ไม่มีทั้ง NDR และ ERROR | REQ ไม่เคยมีขอบขาขึ้น (timer reset ตัวเอง) | Latch Q ไว้ในบิตของเรา แล้วใช้บิตนั้นเป็น REQ |
+| ERROR ทุกครั้งที่อ่านหรือเขียน | ฝั่ง Server ไม่ได้เปิด PUT/GET | ติ๊ก Permit access with PUT/GET แล้ว download ฝั่ง Server |
+| ได้ค่าแปลก ๆ หรืออ่านไม่ได้ | DB ฝั่ง Server เป็น Optimized หรือ offset ผิด | ปิด Optimized block access แล้วเช็ก offset ใหม่ |
+| เห็น NDR หรือ DONE ใน Monitor ไม่ทัน | ขาออกเหล่านี้เป็น TRUE แค่ scan เดียว | Latch ผลไว้ใน DB และนับจำนวนครั้ง |
+
+<Quote en="If the connection says Connected, stop blaming the network." kicker="// DEBUG ORDER">
+ถ้า connection ขึ้น **Connected** แล้ว เลิกโทษเครือข่าย ไปดูที่ REQ
+</Quote>
+
+PUT/GET เป็นเครื่องมือเล็ก ๆ ที่ใช้ได้จริงในงานหน้างานครับ
+และการได้ลองบน PLCSIM Advanced สองตัวทำให้เราเจอปัญหาจริงก่อนจะไปเจอที่หน้าตู้
