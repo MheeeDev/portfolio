@@ -1,0 +1,508 @@
+---
+title: คุมระดับน้ำ 3 ถังด้วย PID_Compact บน S7-1500 · จำลองทั้งระบบบน PLCSIM Advanced แล้วดูผ่าน Ignition SCADA แบบ Step by Step
+summary: สอนทำตั้งแต่ศูนย์ เขียนโลจิก SCL ของถังน้ำ 3 ใบที่ควบคุมด้วย PID_Compact ใน TIA Portal V20 จำลอง PLC บน PLCSIM Advanced V7.0 แล้วต่อเข้า Ignition Perspective ให้เห็นน้ำไหล ปั๊มหมุน และ alarm กะพริบ ทุกขั้นมีภาพจริงจากเครื่องที่ทำงานอยู่
+date: 2026-12-02
+category: plc
+tags: [S7-1500, PID_Compact, SCL, TIA Portal V20, PLCSIM Advanced, Ignition, Perspective, Simulation]
+lang: th
+cover: ./cover.webp
+coverAlt: ภาพปก No tank. Real PID loop. คุมระดับน้ำ 3 ถังด้วย PID_Compact จำลองบน PLCSIM ดูผ่าน Ignition มีภาพจริงของหน้าจอ Ignition Perspective ที่ถัง 3 ใบอยู่ที่ระดับ 2.50, 3.00 และ 3.00 เมตร โค้ด SCL ที่เรียก PID ใน FB_TankLoop ตาราง DB_HMI ในโหมด Monitor ของ TIA Portal ป้าย 3 ลูป PID_Compact ทุก 100 ms และ 0 error และโลโก้ TIA Portal V20, PLCSIM Advanced, Siemens S7-1500 และ Ignition
+draft: false
+---
+
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+
+งานคุมระดับน้ำในถังเป็นโจทย์แรก ๆ ที่วิศวกรระบบควบคุมทุกคนต้องเจอครับ
+แต่พอจะลองจริง หลายคนติดอยู่ที่คำถามเดิม **"ไม่มีถัง ไม่มีวาล์ว ไม่มี PLC แล้วจะฝึกยังไง"**
+
+บทความนี้เราทำให้ดูตั้งแต่ศูนย์ว่า ด้วยคอมเครื่องเดียว เราสร้างได้ครบทั้งสาย
+
+- **PLC S7-1500** ที่มี **PID_Compact** คุมระดับน้ำ 3 ถัง เขียนด้วย SCL ใน TIA Portal V20
+- **ถังน้ำจำลอง** ที่อยู่ในโปรแกรม PLC เอง น้ำไหลเข้า ไหลออก ตามสมการจริง
+- **PLC จำลอง** บน S7-PLCSIM Advanced V7.0 ที่มี IP ให้ระบบอื่นต่อเข้ามาได้
+- **หน้าจอ SCADA** บน Ignition Perspective ที่น้ำขยับจริง ปั๊มหมุน และ alarm กะพริบ
+
+ทุกภาพในบทความนี้เป็นภาพจริงจากเครื่องที่ระบบรันอยู่ ไม่ใช่ภาพประกอบครับ
+
+<Quote en="No tank, no valve, no PLC. Still a real control loop." kicker="// BUILD · TEST · SIMULATE">
+ไม่มีถัง ไม่มีวาล์ว ไม่มี PLC · แต่ลูปควบคุม**ของจริง**
+</Quote>
+
+<StatStrip items={[
+  { value: '3', label: 'ลูป PID_Compact (LIC-101 ถึง LIC-103)' },
+  { value: '100', unit: 'ms', label: 'รอบการทำงานของ OB30 Cyclic interrupt' },
+  { value: '0', label: 'error ตอน compile และตอน download' },
+  { value: '2–3', unit: 'นาที', label: 'จากถังเกือบว่าง (0.5 m) จนระดับเข้า Setpoint' },
+]} />
+
+## ภาพรวมของระบบ
+
+ระบบนี้มี 3 ชั้น ทั้งหมดอยู่ในคอมเครื่องเดียว
+
+| ชั้น | ใช้อะไร | ทำหน้าที่ |
+|---|---|---|
+| โปรแกรม PLC | TIA Portal V20, SCL | ถังจำลอง 3 ใบ + PID_Compact 3 ลูป + interlock ระดับสูง |
+| PLC จำลอง | S7-PLCSIM Advanced V7.0 | รัน CPU 1516-3 PN/DP ที่ IP 10.0.1.10 ผ่าน PLCSIM Virtual Ethernet Adapter |
+| SCADA | Ignition 8.1 (Perspective) | อ่าน/เขียน DB_HMI ผ่าน driver Siemens S7-1500 แล้วแสดงผลบนเว็บ |
+
+แผนผังกระบวนการง่าย ๆ ครับ ปั๊ม **P-101** ส่งน้ำเข้าท่อหลัก แยกไปถัง **TK-101, TK-102, TK-103**
+แต่ละถังมีวาล์วควบคุมขาเข้า **FCV** ที่ PID สั่ง และวาล์วมือขาออก **HV** ที่เราใช้เป็นตัวรบกวน (disturbance)
+
+### ถังจำลองทำงานยังไง
+
+เราไม่ได้ใช้โปรแกรมจำลองแยก แต่เขียนสมการถังไว้ใน PLC เลย คำนวณทุก 100 ms
+
+| ค่า | สมการหรือค่าที่ใช้ |
+|---|---|
+| น้ำไหลเข้า | 60 m³/h × เปอร์เซ็นต์วาล์ว FCV (ไหลได้เฉพาะตอนปั๊ม P-101 ทำงาน) |
+| น้ำไหลออก | 30 × เปอร์เซ็นต์วาล์ว HV × √ระดับน้ำ (ไหลออกด้วยแรงโน้มถ่วง) |
+| ขนาดถัง | พื้นที่หน้าตัด 0.5 m², สูง 5 m |
+| ระดับใหม่ | ระดับเดิม + (เข้า − ออก) ÷ 3600 × 0.1 ÷ พื้นที่ |
+| Interlock | ระดับถึง **HH 4.5 m** วาล์วขาเข้าถูกบังคับปิด ไม่ว่า PID จะสั่งเท่าไร |
+
+<Callout type="tip" title="ทำไมต้องจำลองถังใน PLC">
+PLCSIM Advanced ไม่มี I/O จริง ถ้าไม่มีถังจำลอง ค่าระดับจะนิ่งตลอด PID ก็ไม่มีอะไรให้คุม
+การเขียนสมการถังไว้ใน FB เดียวกับ PID ทำให้ทดสอบได้ทันที และวันที่ต่อกับถังจริง เราแค่เปลี่ยนแหล่งของค่าระดับเป็น Analog input
+</Callout>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'TIA Portal V20 (STEP 7 Professional)',
+  'S7-PLCSIM Advanced V7.0 ที่มี License (คู่กับ TIA V20)',
+  'Siemens PLCSIM Virtual Ethernet Adapter ขึ้นใน Network adapters ของ Windows',
+  'Ignition 8.1 พร้อม Perspective module (ใช้ Trial ได้)',
+  'IP วงที่ไม่ชนกับวงแลนของออฟฟิศ ในบทความนี้ใช้ 10.0.1.x',
+]} />
+
+## Step 1 · สร้างโปรเจคและเลือก CPU
+
+สร้างโปรเจคใหม่ใน TIA Portal V20 แล้ว **Add new device** เลือก **CPU 1516-3 PN/DP** (6ES7 516-3AN02-0AB0)
+เราเลือกเฟิร์มแวร์ **V2.9** เพราะเป็นเวอร์ชันที่ catalog ของเครื่องนี้มี และ PLCSIM Advanced V7.0 รองรับ
+
+![Device view ใน TIA Portal V20 แสดง CPU 1516-3 PN/DP ชื่อ PLC_TankPlant บน Rail_0 ช่อง 1 และ Project tree ด้านซ้ายที่มี Program blocks OB_Control OB30, OB_Startup OB100, FB_TankLoop FB1 และ DB ต่าง ๆ](./tia-device-view.webp)
+
+## Step 2 · ตั้ง IP ให้ PLC
+
+เข้า Properties ของ CPU → **PROFINET interface [X1] → Ethernet addresses**
+ตั้ง IP **10.0.1.10** Subnet mask **255.255.255.0**
+
+![หน้า Ethernet addresses ของ PROFINET interface X1 ตั้ง IP address 10.0.1.10 และ Subnet mask 255.255.255.0](./tia-ip-address.webp)
+
+<Callout type="note" title="เลือกวง IP ให้ไม่ชนกับเครือข่ายจริง">
+ตอนแรกเราเกือบใช้ 192.168.0.x แต่วงนี้เป็นวงแลนของออฟฟิศ ถ้าชนกัน คอมอาจคุยผิดเครื่อง
+การ์ด PLCSIM Virtual Ethernet Adapter ของเรามี IP 10.0.1.99 อยู่แล้ว จึงให้ PLC อยู่วงเดียวกันที่ 10.0.1.10
+</Callout>
+
+## Step 3 · ตั้งค่าความปลอดภัยให้เหมาะกับงานจำลอง
+
+TIA V20 สร้าง CPU ใหม่พร้อมการป้องกันเต็มที่ ซึ่งดีสำหรับงานจริง แต่ใน Lab จะ compile ไม่ผ่านถ้ายังไม่ได้ตั้งรหัสผ่าน
+และ Ignition จะอ่าน DB ไม่ได้ถ้าไม่เปิด PUT/GET เราตั้ง 3 จุดใน **Protection & Security**
+
+**3.1 Access level** เป็น **Full access (no protection)**
+
+![หน้า Access control เลือก Full access no protection ที่ HMI, Read และ Write มีเครื่องหมายถูกครบ](./tia-access-level.webp)
+
+**3.2 ปิด Protect confidential PLC configuration data** (ถ้าเปิดไว้ต้องตั้งรหัสผ่านและกรอกทุกครั้งที่ download)
+
+![หน้า Protection of the PLC configuration data ช่อง Protect confidential PLC configuration data ไม่ถูกเลือก](./tia-confidential-data.webp)
+
+**3.3 เปิด Permit access with PUT/GET communication from remote partner** ให้ driver S7 ของ Ignition อ่านเขียน DB ได้
+
+![หน้า Connection mechanisms ช่อง Permit access with PUT/GET communication from remote partner ถูกเลือก](./tia-put-get.webp)
+
+<Callout type="safety" title="ค่าแบบนี้ใช้กับ PLC จำลองเท่านั้น">
+3 ค่านี้ลดการป้องกันของ CPU ลง เราตั้งเพื่อทดสอบบน PLCSIM เท่านั้น
+ถ้าจะ download ลง CPU จริงในโรงงาน ให้กลับไปใช้ Access level แบบมีรหัสผ่าน และเปิด PUT/GET เฉพาะเมื่อจำเป็นและอยู่ในโซนเครือข่ายที่ปลอดภัย
+</Callout>
+
+## Step 4 · เปิด Support simulation ของโปรเจค
+
+คลิกขวาที่ชื่อโปรเจค → **Properties → Protection** แล้วเลือก **Support simulation during block compilation**
+ถ้าไม่เลือก PLCSIM จะไม่ยอมรับโปรแกรมที่ download ลงไป
+
+![หน้า Protection ของโปรเจค TankPlant ช่อง Support simulation during block compilation ถูกเลือก](./tia-simulation-support.webp)
+
+## Step 5 · ออกแบบข้อมูลก่อนเขียนโลจิก
+
+เราเริ่มจาก **ข้อมูลที่ SCADA ต้องใช้** ก่อนเสมอ แล้วค่อยเขียนโลจิกให้เติมข้อมูลนั้น
+
+**UDT_TankHMI** คือข้อมูลของถัง 1 ใบ คำสั่งจากหน้าจอ สถานะ และค่าต่าง ๆ
+
+```pascal
+TYPE "UDT_TankHMI"
+VERSION : 0.1
+   STRUCT
+      Cmd_Manual : Bool;          // HMI: TRUE = manual mode (PID ManualEnable)
+      Cmd_Reset : Bool;           // HMI pulse: acknowledge PID error and re-activate automatic
+      Sts_Auto : Bool;            // PID in automatic (State = 3)
+      Sts_Manual : Bool;          // PID in manual (State = 4)
+      Alm_HH : Bool;              // level high-high: inlet valve forced closed
+      Alm_LL : Bool;              // level low-low
+      Alm_PID : Bool;             // PID_Compact reports an error
+      SP : Real := 2.5;           // level setpoint [m]
+      PV : Real;                  // level [m]
+      CV : Real;                  // PID output = inlet valve opening [%]
+      ManualValue : Real;         // valve opening in manual [%]
+      OutletValve : Real := 50.0; // HMI: outlet hand valve (disturbance) [%]
+      Inflow : Real;              // [m3/h]
+      Outflow : Real;             // [m3/h]
+      State : Int;                // PID_Compact State
+   END_STRUCT;
+END_TYPE
+```
+
+**DB_HMI** เป็น Global DB ที่มีถัง 3 ใบ ปั๊ม และ Heartbeat จุดสำคัญคือ **ปิด Optimized block access**
+เพื่อให้ทุกตัวแปรมี **Offset ตายตัว** ที่ SCADA เรียกตามที่อยู่ได้ เช่น `DB1,REAL8` คือ PV ของถัง 1
+
+```pascal
+DATA_BLOCK "DB_HMI"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Pump_Cmd : Bool;     // HMI: run supply pump P-101
+      Pump_Run : Bool;     // pump running (simulated feedback)
+      Sim_Reset : Bool;    // HMI pulse: reset all levels
+      Tank1 : "UDT_TankHMI";
+      Tank2 : "UDT_TankHMI";
+      Tank3 : "UDT_TankHMI";
+      Heartbeat : DInt;    // +1 every control cycle (communication check)
+   END_VAR
+BEGIN
+   Pump_Cmd := TRUE;
+   Tank1.SP := 2.5;   Tank1.OutletValve := 50.0;
+   Tank2.SP := 3.0;   Tank2.OutletValve := 40.0;
+   Tank3.SP := 2.0;   Tank3.OutletValve := 60.0;
+END_DATA_BLOCK
+```
+
+หลัง compile เปิด DB_HMI จะเห็นคอลัมน์ **Offset** ซึ่งเป็นที่อยู่ที่เราเอาไปใช้ใน Ignition
+
+![DB_HMI ใน TIA Portal คอลัมน์ Offset แสดง Pump_Cmd 0.0, Tank1 เริ่มที่ 2.0, SP 4.0, PV 8.0, CV 12.0, ManualValue 16.0, OutletValve 20.0, Inflow 24.0, Outflow 28.0, State 32.0, Tank2 34.0, Tank3 66.0 และ Heartbeat 98.0](./tia-db-hmi-offsets.webp)
+
+## Step 6 · เขียน FB_TankLoop · ถังจำลอง + PID_Compact ใน FB เดียว
+
+FB นี้เรียกครั้งเดียวต่อถัง 1 ใบ ข้างในมี 4 ส่วน
+
+1. **ครั้งแรกที่เรียก** ตั้งค่า PID_Compact
+2. **Alarm** HH และ LL พร้อม hysteresis 0.2 m
+3. **เรียก PID_Compact** แบบ multi-instance
+4. **ถังจำลอง** คำนวณน้ำเข้า น้ำออก และระดับใหม่
+
+**ส่วนที่ 1 ตั้งค่า PID ครั้งแรก**
+
+![โค้ด SCL ช่วงต้นของ FB_TankLoop ส่วน first call ตั้งค่า PID.Config.InputPerOn เป็น FALSE, InputUpperLimit 6.0, InputLowerLimit -1.0, OutputUpperLimit 100, OutputLowerLimit 0, Gain 100, Ti 60, Td 0 ส่วน SimReset และ alarm HH LL](./tia-fb-first-call.webp)
+
+<Callout type="note" title="InputPerOn := FALSE สำคัญมาก">
+PID_Compact มีช่องรับค่า 2 แบบ คือ Input (REAL หน่วยจริง) กับ Input_PER (ค่าดิบจาก Analog card)
+ถ้าไม่ตั้ง InputPerOn เป็น FALSE PID จะไปอ่าน Input_PER ที่เป็น 0 ตลอด แล้วสั่งวาล์วเปิด 100% ค้าง
+</Callout>
+
+**ส่วนที่ 2–3 Alarm และการเรียก PID_Compact**
+
+![โค้ด SCL ส่วน alarm with 0.2 m hysteresis และการเรียก PID ด้วย Setpoint จาก Hmi.SP, Input จาก Level, ManualEnable จาก Cmd_Manual, ManualValue, ErrorAck, ModeActivate และ Mode แล้วคัดค่า Output State และ Error กลับเข้า Hmi](./tia-fb-pid-call.webp)
+
+จุดที่ต้องเข้าใจเรื่องโหมดของ PID_Compact
+
+| ต้องการ | ทำยังไงในโค้ดนี้ |
+|---|---|
+| เข้า Automatic ตอนเปิดเครื่อง | OB100 ตั้ง `DB_Ctrl.Init` ทำให้ `ModeActivate` เกิดขอบขาขึ้นพร้อม `Mode = 3` |
+| สลับเป็น Manual | หน้าจอเขียน `Cmd_Manual = TRUE` → `ManualEnable` วาล์วจะเปิดตาม `ManualValue` |
+| กลับ Automatic | เขียน `Cmd_Manual = FALSE` PID กลับไปโหมดที่เก็บไว้ใน `Mode` (3) |
+| รีเซ็ตเมื่อ PID error | หน้าจอส่งพัลส์ `Cmd_Reset` → `ErrorAck` และ `ModeActivate` พร้อมกัน |
+
+**ส่วนที่ 4 ถังจำลอง และ interlock**
+
+![โค้ด SCL ส่วน simulated process ถ้า Alm_HH วาล์วเป็น 0 ไม่เช่นนั้นใช้ค่า CV คำนวณ Inflow จาก QinMax เมื่อปั๊มทำงาน Outflow จาก Kout คูณวาล์วขาออกคูณรากที่สองของระดับ แล้วคำนวณ Level ใหม่และจำกัดระหว่าง 0 ถึง Height](./tia-fb-process-model.webp)
+
+โค้ดเต็มของ FB_TankLoop
+
+```pascal
+FUNCTION_BLOCK "FB_TankLoop"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      CycleTime : Real := 0.1;   // [s] call interval
+      PumpRun : Bool;            // supply pump running
+      Activate : Bool;           // rising edge: PID to automatic (startup)
+      SimReset : Bool;           // reset level to InitLevel
+      InitLevel : Real := 0.5;   // [m]
+   END_VAR
+   VAR_IN_OUT
+      Hmi : "UDT_TankHMI";
+   END_VAR
+   VAR
+      PID : PID_Compact;
+      Mode : Int := 3;           // 3 = automatic
+      Level : Real;              // [m] simulated level
+      Area : Real := 0.5;        // [m2]
+      Height : Real := 5.0;      // [m]
+      QinMax : Real := 60.0;     // [m3/h] inlet valve fully open
+      Kout : Real := 30.0;       // [m3/h per sqrt(m)] outlet valve fully open
+      HH : Real := 4.5;          // [m]
+      LL : Real := 0.3;          // [m]
+      Initialized : Bool;
+   END_VAR
+   VAR_TEMP
+      valve : Real;
+      outlet : Real;
+   END_VAR
+BEGIN
+    // first call: PID_Compact settings (Gain 100 %/m, Ti 60 s)
+    IF NOT #Initialized THEN
+        #Level := #InitLevel;
+        #PID.Config.InputPerOn := FALSE;
+        #PID.Config.InputUpperLimit := 6.0;
+        #PID.Config.InputLowerLimit := -1.0;
+        #PID.Config.OutputUpperLimit := 100.0;
+        #PID.Config.OutputLowerLimit := 0.0;
+        #PID.Retain.CtrlParams.Gain := 100.0;
+        #PID.Retain.CtrlParams.Ti := 60.0;
+        #PID.Retain.CtrlParams.Td := 0.0;
+        #Initialized := TRUE;
+    END_IF;
+
+    IF #SimReset THEN
+        #Level := #InitLevel;
+    END_IF;
+
+    // alarms with 0.2 m hysteresis
+    #Hmi.Alm_HH := #Level >= #HH OR (#Hmi.Alm_HH AND #Level > #HH - 0.2);
+    #Hmi.Alm_LL := #Level <= #LL OR (#Hmi.Alm_LL AND #Level < #LL + 0.2);
+
+    // PID
+    #PID(Setpoint := #Hmi.SP,
+         Input := #Level,
+         ManualEnable := #Hmi.Cmd_Manual,
+         ManualValue := #Hmi.ManualValue,
+         ErrorAck := #Hmi.Cmd_Reset,
+         ModeActivate := #Activate OR #Hmi.Cmd_Reset,
+         Mode := #Mode);
+
+    #Hmi.CV := #PID.Output;
+    #Hmi.State := #PID.State;
+    #Hmi.Alm_PID := #PID.Error;
+    #Hmi.Sts_Auto := #PID.State = 3;
+    #Hmi.Sts_Manual := #PID.State = 4;
+    #Hmi.Cmd_Reset := FALSE;
+
+    // simulated process
+    IF #Hmi.Alm_HH THEN
+        #valve := 0.0;   // interlock: inlet closed at high-high
+    ELSE
+        #valve := LIMIT(MN := 0.0, IN := #Hmi.CV, MX := 100.0);
+    END_IF;
+    #outlet := LIMIT(MN := 0.0, IN := #Hmi.OutletValve, MX := 100.0);
+
+    IF #PumpRun THEN
+        #Hmi.Inflow := #QinMax * #valve / 100.0;
+    ELSE
+        #Hmi.Inflow := 0.0;
+    END_IF;
+    #Hmi.Outflow := #Kout * #outlet / 100.0 * SQRT(MAX(IN1 := #Level, IN2 := 0.0));
+
+    #Level := #Level + (#Hmi.Inflow - #Hmi.Outflow) / 3600.0 * #CycleTime / #Area;
+    #Level := LIMIT(MN := 0.0, IN := #Level, MX := #Height);
+    #Hmi.PV := #Level;
+END_FUNCTION_BLOCK
+```
+
+### ค่า Gain 100 กับ Ti 60 มาจากไหน
+
+เราไม่ได้เดาค่า แต่จำลองถังเดียวกันใน Python ก่อน ลอง PI 4 ชุด แล้วเลือกชุดที่ขึ้นถึง Setpoint ใน 2 นาทีแทบไม่ overshoot
+และกลับเข้าที่ได้เร็วเมื่อเปิดวาล์วขาออกเพิ่ม ผลบน PLC จริงตรงกับที่คำนวณไว้ ถัง 1 นิ่งที่วาล์ว **38.6%** ขณะที่สมการทำนายไว้ **39.5%**
+
+<Callout type="tip" title="หน่วยของ Gain ใน PID_Compact">
+Gain ของ PID_Compact คิดเป็น หน่วยของ Output ต่อหน่วยของ Input ในงานนี้คือ % ต่อ เมตร
+Gain 100 จึงแปลว่า ระดับห่าง Setpoint 0.1 m วาล์วจะขยับ 10% ไม่ใช่ตัวเลขที่ไม่มีหน่วยแบบในตำรา
+</Callout>
+
+## Step 7 · OB30 เรียกถังทุก 100 ms และ OB100 ตอนเปิดเครื่อง
+
+PID_Compact ควรถูกเรียกใน **Cyclic interrupt** ที่มีรอบคงที่ ไม่ใช่ใน OB1 ที่รอบเวลาไม่แน่นอน
+เราสร้าง **OB_Control** เป็น Cyclic interrupt **OB30** รอบ **100000 µs** (100 ms)
+
+![Properties ของ OB_Control OB30 หัวข้อ Cyclic interrupt ตั้ง Cyclic time 100000 ไมโครวินาที และ Phase offset 0](./tia-ob30-cyclic-time.webp)
+
+ใน OB30 เรียก FB 3 ครั้ง ครั้งละถัง ส่งข้อมูลของแต่ละถังผ่าน InOut `Hmi`
+
+![โค้ด SCL ของ OB_Control สั่ง Pump_Run เท่ากับ Pump_Cmd เรียก IDB_Tank1, IDB_Tank2 และ IDB_Tank3 ด้วย CycleTime 0.1, PumpRun, Activate จาก DB_Ctrl.Init, SimReset, InitLevel 0.5 และ Hmi ของแต่ละถัง แล้วรีเซ็ต Init และ Sim_Reset และบวก Heartbeat](./tia-ob-control-code.webp)
+
+ส่วน **OB_Startup (OB100)** มีบรรทัดเดียว คือ `"DB_Ctrl".Init := TRUE;` เพื่อให้รอบแรกของ OB30 สั่ง PID ทั้ง 3 ลูปเข้า Automatic
+
+<Callout type="note" title="Heartbeat ใช้เช็กว่า PLC ยังรันอยู่จริง">
+Heartbeat บวก 1 ทุก 100 ms ถ้าหน้าจอ SCADA เห็นค่านี้หยุดนิ่ง แปลว่า PLC หยุด หรือการสื่อสารขาด
+ถึงแม้ค่าอื่นจะยังแสดงอยู่บนหน้าจอก็ตาม
+</Callout>
+
+## Step 8 · เอาโค้ดเข้า TIA ด้วย External source files
+
+เราเขียนโค้ดทั้งหมดเป็นไฟล์ข้อความก่อน (`.udt`, `.db`, `.scl`) แล้วเอาเข้า TIA ทีเดียว
+ข้อดีคือเก็บเข้า Git ได้ และสร้างโปรเจคใหม่ได้ซ้ำ ๆ แบบเหมือนเดิมทุกครั้ง
+
+1. Project tree → **External source files → Add new external file** เลือกไฟล์ตามลำดับ UDT → DB → FB → Instance DB → OB
+2. คลิกขวาที่ไฟล์ → **Generate blocks from source**
+
+![เมนูคลิกขวาที่ไฟล์ 04_FB_TankLoop ใน External source files มีคำสั่ง Generate blocks from source ถูกเลือกอยู่](./tia-generate-from-source.webp)
+
+ผลที่ได้คือบล็อกครบทุกตัว PID_Compact ก็ถูกดึงเข้ามาใน System blocks เองโดยอัตโนมัติ
+
+![Project tree ด้านซ้ายแสดง Main OB1, OB_Control OB30, OB_Startup OB100, FB_TankLoop FB1, DB_Ctrl DB2, DB_HMI DB1, IDB_Tank1 ถึง 3, System blocks ที่มี PID_Compact FB1130 และ External source files 7 ไฟล์ ด้านขวาเป็นตัวแก้ไข FB_TankLoop](./tia-project-tree.webp)
+
+<Callout type="story" title="กับดักที่เราเจอ · OB จาก source กลายเป็น Program cycle">
+ไฟล์ source ไม่มีช่องให้บอกว่า OB นี้เป็น Cyclic interrupt หรือ Startup TIA จึงสร้างเป็น Program cycle OB (เลข 123, 124)
+ทางแก้ที่ง่ายที่สุดถ้าทำด้วยมือ คือ **Add new block → Organization block → Cyclic interrupt** ตั้งชื่อ OB_Control เลข 30
+แล้ววางโค้ดจากไฟล์ลงไป ส่วน Startup ก็ทำแบบเดียวกันด้วย OB100
+</Callout>
+
+## Step 9 · Compile
+
+คลิกขวาที่ PLC → **Compile → Software (rebuild all)** ต้องได้ **errors: 0**
+
+![แถบ Compile ใน Info ขึ้นข้อความ Compiling finished errors 0 warnings 0](./tia-compile-ok.webp)
+
+## Step 10 · สร้าง PLC จำลองบน PLCSIM Advanced
+
+เปิด **S7-PLCSIM Advanced V7.0** (ไอคอนอยู่ที่ system tray) แล้วตั้งค่าใน Control Panel ตามนี้
+
+| หัวข้อ | ค่าที่ใช้ |
+|---|---|
+| Online Access | **TCP/IP Multiple Adapter** |
+| Instance name | TankPlant |
+| IP address [X1] | 10.0.1.10 |
+| Subnet mask | 255.255.255.0 |
+| PLC family | S7-1500 (ชนิด CPU จะเปลี่ยนเป็น 1516 เองหลัง download) |
+
+กด **Start** แล้วรอจน instance ขึ้นในรายการ **Active PLC Instance(s)** สถานะ STOP รอ download
+
+![Control Panel ของ S7-PLCSIM Advanced V7.0 Upd1 Online Access เลือก TCP/IP Multiple Adapter ส่วน Start Simulated PLC Instance มีช่อง Instance name, IP address, Subnet mask และ PLC family S7-1500 ด้านล่างแสดง 1 Active PLC Instance ชื่อ TankPlant ที่ 10.0.1.10](./plcsim-panel.webp)
+
+<Callout type="story" title="กับดักที่เราเจอ · ping ไม่เจอ PLC จำลอง">
+โหมด TCP/IP Single Adapter ของ PLCSIM บนเครื่องเรา ผูกกับการ์ด LAN ตัวที่ไม่ได้เสียบสาย
+TIA จึงหา PLC ไม่เจอ แก้โดยเปลี่ยนเป็น **TCP/IP Multiple Adapter** แล้วสร้าง instance ใหม่ ping 10.0.1.10 เจอทันที
+</Callout>
+
+## Step 11 · Download ลง PLC จำลอง
+
+ก่อน download ลองเปิด **Online → Accessible devices** เลือก PG/PC interface เป็น **Siemens PLCSIM Virtual Ethernet Adapter** แล้วกด Start search
+ต้องเห็น **CPU 1516-3 PN/DP ที่ 10.0.1.10**
+
+![หน้าต่าง Accessible devices เลือก PN/IE และ Siemens PLCSIM Virtual Ethernet Adapter พบ 2 อุปกรณ์ คือ CPU 1516-3 PN/DP ที่ 10.0.1.10 และ S7-1500 PLCSIM ที่ 192.168.1.1](./tia-accessible-devices.webp)
+
+จากนั้นเลือก PLC แล้ว **Download to device (Ctrl+L)**
+
+- ครั้งแรก TIA จะเตือนว่า PLC ใช้ certificate แบบ self-signed เพราะเป็น instance ใหม่ ตรวจว่าเป็น PLC จำลองของเราที่ 10.0.1.10 แล้วกด **Connect**
+- หน้า Load preview ต้องขึ้นว่า **The loading will be performed from a simulated PLC** กด **Load**
+- หน้าสุดท้ายเลือก **Start module** แล้วกด Finish ให้ CPU เข้า RUN
+
+![แถบ General ใน Info แสดงรายการบล็อกที่ถูก load สำเร็จ UDT_TankHMI, DB_HMI, DB_Ctrl, IDB_Tank1 ถึง 3, FB_TankLoop, PID_Compact และบล็อกระบบของ PID ปิดท้ายด้วย Loading completed errors 0 warnings 0](./tia-download-log.webp)
+
+## Step 12 · ดูค่าจริงใน TIA ก่อนไปทำ SCADA
+
+กด **Go online** เปิด DB_HMI แล้วกด **Monitor all (Ctrl+T)** ค่าในคอลัมน์ Monitor value จะวิ่งตาม PLC
+
+![DB_HMI โหมด Monitor ถัง 1 Sts_Auto เป็น TRUE, SP 2.5, PV 2.5, CV 19.76, OutletValve 25.0, Inflow 11.856 เท่ากับ Outflow 11.858, State 3 และ Heartbeat 22353](./tia-monitor-db-hmi.webp)
+
+ภาพนี้บอกได้หลายอย่าง
+
+- **State = 3** PID อยู่ในโหมด Automatic
+- **PV = SP = 2.5 m** คุมได้ตรง Setpoint
+- **Inflow ≈ Outflow** ราว 11.86 m³/h แปลว่าระบบอยู่ในสภาวะสมดุล น้ำเข้าเท่ากับน้ำออก
+- **Heartbeat** เพิ่มขึ้นตลอด OB30 ทำงานจริง
+
+<Callout type="tip" title="ทดสอบในจุดที่ใกล้ PLC ที่สุดก่อนเสมอ">
+ถ้าค่าใน TIA ยังไม่ถูก อย่าเพิ่งไปทำ SCADA เพราะปัญหาจะซ้อนกันสองชั้น
+เราเช็กที่ PLC ให้ผ่านก่อน แล้วค่อยต่อชั้นถัดไป
+</Callout>
+
+## Step 13 · ต่อ Ignition เข้ากับ PLC
+
+**13.1 สร้าง Device** ที่ Gateway → Config → OPC UA → **Device Connections → Create new Device**
+เลือก **Siemens S7-1500** ตั้งชื่อ `TankPlant` และ Hostname `10.0.1.10` สถานะต้องขึ้น **Connected**
+
+**13.2 สร้าง Tag** อ้างที่อยู่ใน DB_HMI ตาม Offset ใน Step 5 รูปแบบที่อยู่ของ driver S7 ใน Ignition เป็นแบบนี้
+
+| ชนิดข้อมูลใน PLC | รูปแบบที่อยู่ใน Ignition | ตัวอย่าง |
+|---|---|---|
+| Bool | `DBn,Xbyte.bit` | `DB1,X2.0` (Tank1.Cmd_Manual) |
+| Real | `DBn,REALbyte` | `DB1,REAL8` (Tank1.PV) |
+| Int | `DBn,Ibyte` | `DB1,I32` (Tank1.State) |
+| DInt | `DBn,DIbyte` | `DB1,DI98` (Heartbeat) |
+
+OPC item path เต็มของแต่ละ Tag คือ `ns=1;s=[TankPlant]DB1,REAL8` เราสร้าง Tag ทั้งหมดด้วยการ import ไฟล์ JSON ทีเดียว
+
+```json
+{ "name": "PV", "tagType": "AtomicTag", "valueSource": "opc", "dataType": "Float4",
+  "opcServer": "Ignition OPC UA Server", "opcItemPath": "ns=1;s=[TankPlant]DB1,REAL8",
+  "engUnit": "m", "documentation": "Level" }
+```
+
+<Callout type="story" title="กับดักที่เราเจอ · INT กับ DINT ใช้ตัวย่อไม่เหมือน TIA">
+ตอนแรกเราใส่ `DB1,INT32` กับ `DB1,DINT98` ผลคือ Tag ขึ้น Bad_NodeIdUnknown
+ของ Ignition ต้องเป็น `I32` และ `DI98` ส่วน REAL กับ Bool ใช้ได้ตั้งแต่ครั้งแรก
+วิธีเช็กว่าที่อยู่ถูก คือดูว่าค่า SP ใน Ignition ตรงกับใน PLC (2.5, 3.0, 2.0) ถ้าตรง แปลว่า Offset ถูกทั้งชุด
+</Callout>
+
+## Step 14 · หน้าจอ SCADA บน Perspective
+
+หน้าจอมี 2 ส่วน ภาพกระบวนการด้านบน และการ์ดควบคุมของแต่ละถังด้านล่าง
+ทุกอย่างที่ขยับบนหน้าจอผูกกับค่าจาก PLC โดยตรง
+
+| สิ่งที่เห็น | ผูกกับค่าอะไร |
+|---|---|
+| ระดับน้ำในถังเลื่อนขึ้นลง มีคลื่นบนผิวน้ำ | PV ของแต่ละถัง |
+| เส้นประวิ่งในท่อ ยิ่งไหลมากยิ่งวิ่งเร็ว | Inflow และ Outflow (m³/h) |
+| ใบพัดปั๊มหมุน | Pump_Run |
+| วาล์วสีเขียว / แดง / เทา | CV และ Alm_HH |
+| ขอบถังกะพริบแดง | Alm_HH หรือ Alm_LL |
+| เส้นประสีส้ม SP | Setpoint |
+
+**ทดสอบที่ 1 · สลับเป็น Manual** ที่ TK-102 กด MANUAL แล้วตั้งวาล์ว 60%
+วาล์วค้างที่ 60% ตามที่สั่ง ระดับน้ำขึ้นเลย Setpoint เพราะไม่มี PID คุมแล้ว
+
+![หน้าจอ SCADA TK-102 อยู่ในโหมด MANUAL ปุ่ม MANUAL สีส้ม วาล์ว FCV-102 เปิด 60% น้ำเข้า 36 m³/h ระดับ 3.70 เมตร สูงกว่า Setpoint 3.00 และ TK-103 กำลังขึ้นไปหา Setpoint ใหม่ 4.80](./scada-manual.webp)
+
+**ทดสอบที่ 2 · ระดับสูงเกิน HH** ตั้ง Setpoint ของ TK-103 เป็น 4.8 m ซึ่งสูงกว่า HH 4.5 m
+พอระดับถึง HH interlock ใน PLC บังคับวาล์วปิดทันที ถึง PID จะสั่ง 97.9% ก็ตาม
+หน้าจอแสดงวาล์ว FCV-103 เป็นสีแดง น้ำเข้าเป็น 0 และขอบถังกะพริบแดง
+
+![หน้าจอ SCADA TK-103 ระดับ 4.48 เมตรเกิน HH 4.5 ขอบถังเป็นสีแดง วาล์ว FCV-103 สีแดง PID สั่ง 97.9% แต่น้ำเข้า 0.0 m³/h ท่อขาเข้าเป็นสีเทาไม่มีน้ำไหล](./scada-hh-alarm.webp)
+
+**ทดสอบที่ 3 · หยุดปั๊ม P-101** ท่อทุกเส้นเป็นสีเทา ปุ่ม STOP เป็นสีแดง ระดับน้ำทุกถังเริ่มลดลง
+เพราะยังมีน้ำไหลออกทางวาล์วมือแต่ไม่มีน้ำเข้า
+
+![หน้าจอ SCADA ปั๊ม P-101 สถานะ STOPPED ท่อหลักและท่อขาเข้าเป็นสีเทา ปุ่ม STOP P-101 สีแดง น้ำเข้าทุกถังเป็น 0 แต่ท่อขาออกยังมีน้ำไหล](./scada-pump-stopped.webp)
+
+กด START P-101 อีกครั้ง PID ทั้ง 3 ลูปจะพาระดับทุกถังกลับเข้า Setpoint เอง โดยไม่ต้องสั่งอะไรเพิ่ม
+
+## สรุปสิ่งที่ได้เรียนรู้
+
+| เรื่อง | สิ่งที่เราเจอ | วิธีแก้ |
+|---|---|---|
+| ข้อมูลสำหรับ SCADA | DB แบบ Optimized ไม่มี Offset ให้ driver S7 อ้างอิง | ใช้ DB_HMI แบบ Non-optimized แยกเฉพาะข้อมูลที่หน้าจอใช้ |
+| PID_Compact อ่านค่า 0 | ค่าเริ่มต้นใช้ Input_PER | ตั้ง `Config.InputPerOn := FALSE` |
+| รอบการเรียก PID | OB1 รอบไม่คงที่ | เรียกใน OB30 Cyclic interrupt 100 ms |
+| OB จาก source | ได้ Program cycle OB | สร้าง OB30 และ OB100 เอง แล้ววางโค้ด |
+| Compile ไม่ผ่านใน V20 | CPU ใหม่บังคับรหัสผ่าน | ตั้ง Access level และปิด confidential data (เฉพาะงานจำลอง) |
+| Ignition อ่านไม่ได้ | ยังไม่เปิด PUT/GET | เปิด PUT/GET ใน Connection mechanisms |
+| TIA หา PLC จำลองไม่เจอ | PLCSIM ผูกกับการ์ด LAN ผิดตัว | ใช้ TCP/IP Multiple Adapter |
+| Tag INT และ DINT Bad | ใช้ตัวย่อแบบ TIA | ใช้ `I` และ `DI` ตามแบบ Ignition |
+
+<Quote en="Simulate first. Commission faster." kicker="// TAKEAWAY">
+จำลองให้ผ่านก่อน · วันเข้าหน้างานจะ**สั้นลง**มาก
+</Quote>
+
+## เบื้องหลัง · ทำทั้งหมดนี้ด้วยสคริปต์ได้ด้วย
+
+ทุกขั้นในบทความนี้ทำด้วยมือใน TIA ได้ แต่ตอนสร้างจริง เราเขียนเครื่องมือเล็ก ๆ ไว้ทำซ้ำ
+
+- **TIA Openness** (API ของ TIA Portal) สร้างโปรเจค ใส่ CPU ตั้ง IP นำเข้า source compile และ download ได้จากคำสั่งเดียว
+  แต่ค่า PUT/GET, Access level และ confidential data ของ CPU รุ่นนี้ยังต้องตั้งในหน้าจอ TIA เอง
+- **PLCSIM Advanced Runtime API** สร้าง instance ตั้ง IP สั่ง RUN และอ่านค่าตัวแปรจาก PLC จำลองได้โดยไม่ต้องเปิดหน้าจอ
+- **ฝั่ง Ignition** เราสร้าง Tag และหน้าจอ Perspective ด้วยสคริปต์ที่ import JSON เข้า Gateway แล้วเปิดเบราว์เซอร์เช็กผลทุกครั้ง
+
+บทความหน้าเราจะเล่าเรื่องนี้แยกครับ ว่าใช้ AI กับ Skill ที่เขียนเองช่วยสร้างงาน PLC และ SCADA ยังไง และตรงไหนที่ยังต้องเป็นวิศวกรตัดสินใจเอง
