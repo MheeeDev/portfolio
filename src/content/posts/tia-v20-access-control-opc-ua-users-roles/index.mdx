@@ -1,0 +1,214 @@
+---
+title: Access Control ใน TIA Portal V20 · ปิด Guest ของ OPC UA แล้วให้ SCADA เข้าด้วย User และ Role แบบ Step by Step
+summary: สอนเปิด Project protection ใน TIA Portal V20 สร้าง User และ Role ที่มีสิทธิ์ OPC UA เฉพาะที่จำเป็น ปิด guest บน S7-1500 แล้วพิสูจน์ด้วย Ignition ว่า guest ถูกปฏิเสธ ส่วน user ที่ได้รับสิทธิ์อ่านและเขียนได้ตามที่ตั้งไว้
+date: 2026-12-03
+category: plc
+tags: [S7-1500, Security, User Management, Access Control, OPC UA, Ignition, TIA Portal V20, PLCSIM Advanced]
+lang: th
+cover: ./cover.webp
+coverAlt: ภาพปก No name. No entry. Access Control ใน TIA V20 ปิด Guest ของ OPC UA มีภาพจริงของแท็บ Runtime rights ที่ role SCADA_OPCUA ได้สิทธิ์ OPC UA สองข้อ หน้า User authentication ที่ปิด guest และเปิด user name กับ password กล่อง Protect project ป้าย scada_ua และป้าย IdentityTokenInvalid ที่ guest ถูกปฏิเสธหลัง download
+draft: false
+---
+
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+
+ใน[บทความ OPC UA](/blog/s7-1500-opc-ua-server-ignition) เราเข้ารหัสช่องสื่อสารและจำกัดสิทธิ์เขียนรายตัวแปรไปแล้วครับ
+แต่ยังเหลือประตูอีกบานที่เปิดอยู่ คือ **Guest authentication** ใครก็ตามที่มีใบรับรองผ่านเข้ามาได้โดยไม่ต้องบอกว่าเป็นใคร
+
+บทความนี้เราปิดประตูบานนั้นด้วยระบบ **User และ Role ของโปรเจกต์** ใน TIA Portal V20
+แล้วสร้าง user ชื่อ **scada_ua** ให้ Ignition ใช้ โดยมีสิทธิ์เท่าที่งาน SCADA ต้องใช้เท่านั้น
+
+ทุกภาพเป็นภาพจริงจาก lab เดิมของซีรีส์ คือ PLC_TankPlant (CPU 1516-3 PN/DP FW V2.9) บน PLCSIM Advanced กับ Ignition 8.1
+
+<Quote en="Encryption tells you the line is private. Authentication tells you who is on it." kicker="// USERS · ROLES · OPC UA">
+การเข้ารหัสบอกว่าสายนี้ไม่มีใครดักฟัง การยืนยันตัวตนบอกว่า**ใครอยู่ปลายสาย**
+</Quote>
+
+<StatStrip items={[
+  { value: '1', label: 'Project administrator ที่ต้องตั้งก่อนจะสร้าง user ได้' },
+  { value: '1', label: 'Role ใหม่ชื่อ SCADA_OPCUA' },
+  { value: '2/3', label: 'สิทธิ์ OPC UA ที่ให้ role นี้ ไม่ให้จัดการใบรับรอง' },
+  { value: '0', label: 'Guest ที่เหลืออยู่บน OPC UA Server' },
+]} />
+
+## ภาพรวมก่อนเริ่ม
+
+ระบบสิทธิ์ใน TIA Portal V19 ขึ้นไปแยกเป็นสองชั้นครับ
+
+| ชั้น | คุมอะไร | อยู่ตรงไหนใน TIA |
+|---|---|---|
+| **Engineering rights** | ใครเปิดและแก้โปรเจกต์ได้ ทำอะไรใน TIA ได้บ้าง | Security settings → Users and roles → Roles → Engineering rights |
+| **Runtime rights** | ใครเข้าถึง PLC ขณะรันได้ เช่นผ่าน OPC UA | Security settings → Users and roles → Roles → Runtime rights |
+
+ทั้งสองชั้นใช้ **user และ role ชุดเดียวกัน** ที่เก็บอยู่ในโปรเจกต์ และใช้ได้ก็ต่อเมื่อโปรเจกต์ถูก **protect** แล้ว
+
+<Callout type="note" title="FW ของ CPU มีผลกับสิ่งที่ทำได้">
+CPU ใน lab ของเราเป็น **FW V2.9** สิทธิ์ runtime ที่ TIA เปิดให้ตั้งจึงมีแค่กลุ่ม OPC UA ตามที่เห็นในขั้นที่ 4
+Siemens ระบุว่าตั้งแต่ TIA V19 ขั้นตอน access control ใน Security wizard ใช้กับ S7-1500 **FW V3.1** ขึ้นไป ซึ่งใช้ user และ role คุมการเข้าถึงตัว PLC ได้กว้างกว่านี้
+ถ้า PLC ของคุณเป็น FW ใหม่ จะเห็นตัวเลือกมากกว่าในบทความนี้
+</Callout>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'TIA Portal V20 และโปรเจกต์ที่เปิด OPC UA Server ไว้แล้วจากบทความก่อน',
+  'PLCSIM Advanced V7.0 ที่รัน PLC ตัวเดิม',
+  'Ignition 8.1 ที่มี OPC UA connection ไปยัง PLC อยู่แล้ว',
+  'สำเนาของโปรเจกต์ เพราะ Project protection ย้อนกลับไม่ได้',
+]} />
+
+## ขั้นที่ 1 · ทำสำเนาก่อนเสมอ
+
+Project protection เป็นการตั้งค่าทางเดียวครับ เปิดแล้ว**ปิดไม่ได้**
+เราจึงใช้ **Project → Save as...** บันทึกเป็นโปรเจกต์ใหม่ชื่อ **TankPlant_UMAC** ก่อน โปรเจกต์ TankPlant ตัวเดิมที่ใช้กับบทความอื่นจะไม่ถูกแตะเลย
+
+<Callout type="safety" title="เก็บรหัส Project administrator ให้ดี">
+หลัง protect แล้ว ทุกครั้งที่เปิดโปรเจกต์ต้อง log on ด้วย user ของโปรเจกต์
+ถ้ารหัสของ Project administrator หาย จะไม่มีใครเพิ่มหรือแก้ user ได้อีก ควรเก็บไว้ในที่เก็บรหัสผ่านขององค์กร ไม่ใช่ในหัวคนคนเดียว
+</Callout>
+
+## ขั้นที่ 2 · Protect โปรเจกต์
+
+ในโปรเจกต์ใหม่ เปิด **Security settings → Settings → Project protection**
+
+![หน้า Project protection ใน TIA Portal V20 ข้อความบอกว่าโปรเจกต์จะถูกป้องกันทันทีที่กำหนด project administrator จากนั้นต้อง log on ทุกครั้ง และการป้องกันลบออกไม่ได้ พร้อมปุ่ม Protect this project](./project-protection.webp)
+
+ข้อความบอกตรง ๆ ว่า **"This setting cannot be undone"** กด **Protect this project** แล้วตั้ง user และรหัสของ Project administrator
+
+![กล่อง Protect project ให้กำหนด User name Password Confirm password และ Comment ของ project administrator](./protect-dialog.webp)
+
+<Callout type="tip" title="รหัสผ่านพิมพ์เองเสมอ">
+ใน lab นี้ช่องรหัสผ่านทุกช่องให้คนพิมพ์เองบนหน้าจอ ไม่ใส่ไว้ในสคริปต์หรือไฟล์ใด ๆ
+งานจริงก็ควรเป็นแบบนี้ โดยเฉพาะรหัสที่จะถูกดาวน์โหลดลง PLC
+</Callout>
+
+ในภาพเราเริ่มพิมพ์ชื่อ ProjectAdmin ไว้ แต่ตอนกรอกรหัสจริงเปลี่ยนเป็น **Admin** ภาพถัดไปจึงเห็นชื่อนี้
+กด OK แล้วแถบเครื่องมือด้านบนจะขึ้นชื่อ user ที่ log on อยู่ ในหน้า **Users and roles** จะเห็น user ของเราเป็น **Local user** คู่กับ Anonymous
+
+![หน้า Users and roles หลัง protect โปรเจกต์ แถบเครื่องมือขึ้นชื่อ Admin ที่ log on อยู่ ตาราง Users มี Anonymous และ Admin ชนิด Local user รหัสถูกซ่อนเป็นดอกจัน](./protected-logged-on.webp)
+
+ก่อน protect หน้านี้มีแค่ Anonymous กับ role สำเร็จรูปของระบบ เช่น PLC administrator, PLC user และ HMI Operator
+
+![หน้า Users and roles ก่อน protect มี user Anonymous ตัวเดียว ด้านล่างเป็น Assigned roles ที่มี role ของระบบ เช่น Drive Administrator HMI Administrator HMI Operator PLC administrator PLC user และ NET Administrator](./users-roles-initial.webp)
+
+## ขั้นที่ 3 · เปิด user management ให้ OPC UA
+
+ไปที่ **Device configuration → Properties → OPC UA → General** ช่อง **Enable additional user management via project security settings**
+ช่องนี้กดไม่ได้จนกว่าโปรเจกต์จะถูก protect ตามที่หมายเหตุในหน้านี้เขียนไว้ ตอนนี้ติ๊กได้แล้ว
+
+![หน้า OPC UA General ส่วน General user management ที่ติ๊ก Enable additional user management via project security settings แล้ว หมายเหตุบอกว่าใช้ได้เฉพาะเมื่อโปรเจกต์ถูก protect](./opcua-user-mgmt.webp)
+
+แล้วไปที่ **OPC UA → Server → Security → User authentication**
+
+- เอา **Enable guest authentication** ออก
+- ติ๊ก **Enable user name and password authentication**
+
+![ส่วน User authentication ที่ Enable guest authentication ไม่ติ๊กแล้ว และ Enable user name and password authentication ติ๊กแล้ว ด้านล่างมีตาราง User management ของ OPC UA ที่ยังว่าง](./opcua-auth-user.webp)
+
+<Callout type="note" title="ตาราง User management ด้านล่างคืออะไร">
+ตารางนี้คือวิธีแบบเดิม ใส่ชื่อและรหัสของ user OPC UA ไว้ในค่าของ CPU โดยตรง
+เราเว้นว่างไว้ เพราะเลือกใช้ user ของโปรเจกต์แทน ข้อดีคือจัดการ user ทุกระบบที่เดียว และกำหนดสิทธิ์ผ่าน role ได้
+</Callout>
+
+## ขั้นที่ 4 · สร้าง Role ที่มีสิทธิ์เท่าที่จำเป็น
+
+กลับไปที่ **Users and roles** แล้วไปแท็บ **Roles**
+
+<Callout type="tip" title="หาแท็บ Roles ไม่เจอ">
+บนหน้าจอของเรา แถบแจ้งเตือน "The current status has not yet been checked" บังแถวแท็บด้านบนของ editor ไว้ ทำให้เห็นแค่ตาราง Users
+คลิกในตารางแล้วกด **Ctrl+PageDown** เพื่อสลับไป User groups และกดอีกครั้งเพื่อไป Roles ส่วน **Ctrl+PageUp** ใช้ย้อนกลับ
+</Callout>
+
+เพิ่ม role ใหม่ชื่อ **SCADA_OPCUA** แล้วเปิดแท็บ **Runtime rights → S7-1500 V2.9**
+TIA แสดงสิทธิ์กลุ่ม OPC UA สามตัว เราให้แค่สองตัว
+
+| สิทธิ์ | ให้ไหม | เหตุผล |
+|---|---|---|
+| User authentication of the OPC UA connection | ให้ | ให้ user นี้ log on ผ่าน OPC UA ได้ |
+| OPC UA server access | ให้ | ให้อ่านและเขียนข้อมูลผ่าน OPC UA ได้ |
+| Manage certificates | **ไม่ให้** | SCADA ไม่ควรจัดการใบรับรองของ PLC |
+
+![แท็บ Roles มี role SCADA_OPCUA ชนิด User-defined role อยู่ท้ายรายการ ด้านล่างแท็บ Runtime rights หมวด S7-1500 V2.9 ติ๊ก User authentication of the OPC UA connection และ OPC UA server access ส่วน Manage certificates ไม่ติ๊ก](./role-runtime-rights.webp)
+
+## ขั้นที่ 5 · สร้าง User ให้ SCADA
+
+กลับไปแท็บ **Users** เพิ่ม user **scada_ua** ชนิด **Local user** ตั้งรหัสผ่าน แล้วเปิดแท็บ **Assigned roles** ด้านล่าง ติ๊ก **SCADA_OPCUA**
+
+![ตาราง Users มี Anonymous Admin และ scada_ua ชนิด Local user ด้านล่างแท็บ Assigned roles ติ๊ก SCADA_OPCUA ไว้เพียงตัวเดียว](./user-role-assigned.webp)
+
+scada_ua ไม่ได้รับ role อื่นเลยครับ role SCADA_OPCUA ไม่มี Engineering rights สักข้อ และมีสิทธิ์ runtime แค่สองข้อข้างบน
+นี่คือหลัก **least privilege** ให้เท่าที่งานต้องใช้
+
+Compile แล้ว download ลง PLC
+
+## ขั้นที่ 6 · พิสูจน์ว่า Guest ถูกปฏิเสธ
+
+Ignition ยังใช้ connection **TankPlantUA** จากบทความก่อน ซึ่งเข้าแบบ guest
+หลัง download ไม่นาน connection ก็ขึ้น **FAULTED**
+
+![หน้า Status → OPC Connections ของ Ignition Gateway แสดง Connected Servers 1/2 แถว TankPlantUA สถานะ FAULTED และ Ignition OPC UA Server สถานะ CONNECTED](./ign-faulted-guest.webp)
+
+ใน log ของ Gateway เขียนสาเหตุไว้ชัด
+
+```text
+Failed to create subscription 'tag-group-default_default':
+status=Bad_IdentityTokenInvalid,
+description=The user identity token is not valid. connection-name=TankPlantUA
+```
+
+**Bad_IdentityTokenInvalid** แปลว่า PLC ไม่ยอมรับตัวตนแบบ guest แล้ว ตรงกับที่เราตั้งไว้ในขั้นที่ 3
+
+## ขั้นที่ 7 · ให้ Ignition เข้าด้วย scada_ua
+
+เปิด **Config → OPC Client → OPC Connections → edit** ของ TankPlantUA
+ใส่ **Username = scada_ua** ติ๊ก **Change Password?** แล้วพิมพ์รหัสของ scada_ua ทั้งสองช่อง กด **Save Changes**
+
+![หน้า edit ของ OPC connection TankPlantUA ส่วน Authentication ช่อง Username เป็น scada_ua มีช่อง Change Password และช่อง Password สองช่อง](./ign-auth-user.webp)
+
+connection กลับมา **Connected** ทันที
+
+![รายการ OPC Connections แถว TankPlantUA สถานะ Connected มีกรอบสีเขียว](./ign-connected-user.webp)
+
+แล้วลองอ่านและเขียนเหมือนบทความก่อน
+
+```text
+[default]TankPlantUA/Tank1_PV   = 2.5355   Good
+[default]TankPlantUA/Heartbeat  = 2210     Good
+[default]TankPlantUA/Tank2_SP  <- 3.3      Good
+[default]TankPlantUA/Tank1_PV  <- 4.9      Bad("Bad_NotWritable: The access level does not allow writing to the Node.")
+```
+
+user ที่ได้รับสิทธิ์อ่านเขียนได้ปกติ ส่วนการเขียน PV ยังถูกปฏิเสธเหมือนเดิม
+เพราะสิทธิ์สองชั้นทำงานร่วมกันครับ
+
+| ชั้น | ตอบคำถาม | ตั้งที่ |
+|---|---|---|
+| User และ Role | **ใคร**เข้ามาได้ และทำอะไรผ่าน OPC UA ได้ | Security settings → Users and roles |
+| Accessible / Writable ของตัวแปร | **ตัวแปรไหน**ที่ใครก็ตามเห็นหรือเขียนได้ | DB และ PLC data type |
+
+## สรุปจุดที่ต้องระวัง
+
+| อาการ | สาเหตุที่เราเจอ | วิธีแก้ |
+|---|---|---|
+| ติ๊ก Enable additional user management ไม่ได้ | โปรเจกต์ยังไม่ protect | Protect โปรเจกต์ก่อน บนสำเนา |
+| หาแท็บ Roles ไม่เจอ | แถบแจ้งเตือนบังแท็บของ editor | Ctrl+PageDown / Ctrl+PageUp |
+| ไม่มี PLC ให้เลือกใน Runtime rights | ยังไม่ได้เปิด user management ที่หน้า OPC UA ของ CPU | ติ๊ก Enable additional user management ก่อน |
+| Connection FAULTED พร้อม Bad_IdentityTokenInvalid | ปิด guest แล้วแต่ client ยังเข้าแบบ guest | ใส่ username และ password ของ user ที่มี role |
+| user เข้าได้แต่เขียนบางตัวไม่ได้ | ตัวแปรนั้นไม่ได้ติ๊ก Writable | เป็นพฤติกรรมที่ต้องการ แก้ที่ตัวแปรถ้าจำเป็นจริง |
+| เปิดโปรเจกต์ไม่ได้ | ลืมรหัสของ project user | เก็บรหัส Project administrator ไว้ที่ปลอดภัยตั้งแต่วันแรก |
+
+<Quote en="Give every client a name, and give every name only what it needs." kicker="// LEAST PRIVILEGE">
+ให้ทุก client มี**ชื่อ** และให้แต่ละชื่อมีสิทธิ์**เท่าที่จำเป็น**
+</Quote>
+
+บทความนี้ปิดซีรีส์การสื่อสารของ S7-1500 บน lab เดียวกันครับ
+จาก PUT/GET ที่ไม่มีการยืนยันตัวตน, Modbus TCP ที่ไม่มีแม้แต่ชื่อข้อมูล, OPC UA ที่เข้ารหัสได้ จนถึงตอนนี้ที่รู้แล้วว่า**ใคร**อยู่ปลายสาย และเขาทำอะไรได้บ้าง
+
+## แหล่งอ้างอิง
+
+- TIA Portal V20 Information System: หัวข้อ **Security settings → Users and roles** และ **OPC UA server → User authentication** ของ S7-1500
+- Siemens: [TIA Portal V19 technical slides](https://cache.industry.siemens.com/dl/files/307/109821307/att_1159366/v2/TIA_Portal_V19_technical_slides_EN.pdf) (Security wizard และ access control สำหรับ S7-1500 FW V3.1)
+- Siemens: [S7-1500 Communication function manual](https://cache.industry.siemens.com/dl/files/925/59192925/att_901175/v2/s71500_communication_function_manual_en-US_en-US.pdf) (OPC UA และการจัดการใบรับรอง)
