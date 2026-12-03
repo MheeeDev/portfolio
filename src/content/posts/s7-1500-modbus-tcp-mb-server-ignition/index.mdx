@@ -1,0 +1,398 @@
+---
+title: Modbus TCP บน S7-1500 ด้วย MB_SERVER · ต่อกับ Ignition แบบ Step by Step พร้อม 3 กับดักที่ค่ายังขึ้น Good
+summary: สอนทำ S7-1500 ให้เป็น Modbus TCP Server ด้วย MB_SERVER บน PLCSIM Advanced วาง register map ใน DB แล้วให้ Ignition อ่านและเขียนผ่าน Modbus TCP พิสูจน์ผลจริงทั้งสองทาง พร้อม 3 กับดักที่เจอเองระหว่างทดลอง
+date: 2026-12-03
+category: plc
+tags: [S7-1500, Modbus TCP, MB_SERVER, SCL, Ignition, TIA Portal V20, PLCSIM Advanced, Simulation]
+lang: th
+cover: ./cover.webp
+coverAlt: ภาพปก Good quality. Wrong number. MB_SERVER บน S7-1500 ต่อ Ignition ผ่าน Modbus TCP มีภาพจริงของหน้า Perspective ที่แสดง register 40001 ถึง 40013 คู่กับ address HRF1 ถึง HR13 และ Quality Good โค้ด FB_Modbus ที่เรียก MB_SERVER สองตัว แถว HRF2 ที่ค่าผิดเป็น -2.876E13 แต่ยังขึ้น Good ป้าย :502 MB_SERVER รับ client 2 ตัว และโลโก้ TIA Portal V20 PLCSIM Advanced กับ Ignition 8.1
+draft: false
+---
+
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+
+ใน[บทความก่อน](/blog/s7-1500-put-get-plcsim-advanced) เราให้ PLC สองตัวคุยกันด้วย PUT/GET ครับ
+แต่หน้างานจริงมีอุปกรณ์อีกมากที่ไม่รู้จัก S7 เลย เช่น SCADA ของอีกยี่ห้อ, Power meter, Gateway ของเครื่องจักรนำเข้า หรือระบบ BMS
+ภาษากลางที่อุปกรณ์เกือบทุกตัวพูดได้คือ **Modbus TCP**
+
+บทความนี้เราจะทำให้ S7-1500 เป็น **Modbus TCP Server** ด้วยคำสั่ง **MB_SERVER**
+แล้วให้ **Ignition** ต่อเข้ามาอ่านระดับน้ำและเขียน Setpoint ผ่าน Modbus TCP ล้วน ๆ
+
+- **PLC_TankPlant** (10.0.1.10) คือ PLC ถังน้ำ 3 ใบจาก[บทความแรกของซีรีส์](/blog/s7-1500-pid-compact-plcsim-advanced-ignition) รันบน PLCSIM Advanced V7.0
+- **Ignition 8.1** บนเครื่องเดียวกัน ใช้ driver **Modbus TCP** เป็น Client
+
+ทุกภาพในบทความเป็นภาพจริงจากเครื่องที่ระบบรันอยู่ครับ
+และเราจะเล่าทุกจุดที่ระหว่างทดลองไม่เป็นไปตามที่คิด
+
+<Quote en="Every device speaks Modbus. Not every device speaks it the same way." kicker="// MODBUS TCP · MB_SERVER · IGNITION">
+อุปกรณ์เกือบทุกตัวพูด Modbus ได้ แต่**ไม่ได้นับ register เหมือนกันทุกตัว**
+</Quote>
+
+<StatStrip items={[
+  { value: '502', label: 'พอร์ตมาตรฐานของ Modbus TCP ที่ MB_SERVER รอรับ' },
+  { value: '14', label: 'Holding register ที่เราเปิดให้ Ignition อ่านและเขียน' },
+  { value: '2', label: 'MB_SERVER instance เพื่อรับ client ได้ 2 ตัวพร้อมกัน' },
+  { value: '3', label: 'กับดักที่เจอจริง ทั้งที่ค่าบางตัวยังขึ้น Good' },
+]} />
+
+## Modbus TCP ทำงานยังไง
+
+Modbus เป็นโปรโตคอลแบบถามตอบครับ ฝั่งที่ถามคือ **Client** ฝั่งที่ตอบคือ **Server**
+ในบทความนี้ Ignition เป็น Client ส่วน S7-1500 เป็น Server
+
+ข้อมูลใน Modbus แบ่งเป็น 4 พื้นที่ บทความนี้ใช้แค่พื้นที่เดียวคือ **Holding Register**
+
+| พื้นที่ | ขนาด | อ่าน/เขียน | เลขแบบดั้งเดิม |
+|---|---|---|---|
+| Coil | 1 bit | อ่านและเขียน | 0xxxx |
+| Discrete Input | 1 bit | อ่านอย่างเดียว | 1xxxx |
+| Input Register | 16 bit | อ่านอย่างเดียว | 3xxxx |
+| **Holding Register** | **16 bit** | **อ่านและเขียน** | **4xxxx** |
+
+จุดที่ต้องจำตั้งแต่ตอนนี้คือ **register หนึ่งตัวมีแค่ 16 bit**
+ค่า REAL ของ S7-1500 มี 32 bit จึงต้องใช้ register **2 ตัวติดกัน**
+ส่วนค่า INT และ WORD ใช้ register ตัวเดียวพอดี
+
+<Callout type="note" title="ไม่ต้องเปิด PUT/GET">
+Modbus TCP ไม่ได้ใช้ S7 communication เราจึง**ไม่ต้องติ๊ก Permit access with PUT/GET**
+ทุกอย่างทำงานผ่านโปรแกรมที่เราเขียนเองใน PLC และ PLC จะเปิดให้อ่านเฉพาะพื้นที่ที่เราชี้ให้ MB_SERVER เท่านั้น
+</Callout>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'TIA Portal V20 (STEP 7 Professional)',
+  'S7-PLCSIM Advanced V7.0 ในโหมด PLCSIM Virtual Eth. Adapter (TCP/IP) เพื่อให้ PLC จำลองมี IP จริงที่ Ignition ต่อถึง',
+  'PLC ที่รันอยู่แล้ว ในบทความนี้ใช้ PLC_TankPlant ที่ 10.0.1.10',
+  'Ignition 8.1 ที่มีโมดูล Modbus Driver (มากับตัวติดตั้งมาตรฐาน)',
+  'เครื่องมือทดสอบ Modbus อะไรก็ได้ เช่น Modbus Poll หรือสคริปต์ Python สั้น ๆ',
+]} />
+
+## ขั้นที่ 1 · วาง Register map ใน DB
+
+MB_SERVER ไม่ได้อ้างข้อมูลด้วยชื่อ มันมองพื้นที่ที่เราให้เป็นแถวของ WORD เรียงกัน
+**WORD ตัวแรกของพื้นที่คือ 40001** ตัวถัดไปคือ 40002 ไปเรื่อย ๆ
+
+เราจึงสร้าง DB ใหม่ชื่อ **DB_MB** แบบ**ปิด Optimized block access** เพื่อให้เห็น offset และคุมลำดับได้เอง
+แล้ววางข้อมูลให้ register แต่ละตัวมีความหมายชัดเจน
+
+| Byte offset | ชื่อ | ชนิด | Modbus | ความหมาย |
+|---|---|---|---|---|
+| 0 | Level1 | Real | 40001-40002 | ระดับน้ำถัง 1 [m] |
+| 4 | Level2 | Real | 40003-40004 | ระดับน้ำถัง 2 [m] |
+| 8 | Level3 | Real | 40005-40006 | ระดับน้ำถัง 3 [m] |
+| 12 | Level1_cm | Int | 40007 | ระดับน้ำถัง 1 × 100 |
+| 14 | Level2_cm | Int | 40008 | ระดับน้ำถัง 2 × 100 |
+| 16 | Level3_cm | Int | 40009 | ระดับน้ำถัง 3 × 100 |
+| 18 | Status | Word | 40010 | bit0 ปั๊ม, bit1..3 Auto, bit4..6 HH alarm |
+| 20 | Heartbeat | Int | 40011 | ตัวนับที่เดินตลอด |
+| 22 | SP1_cm | Int | 40012 | Setpoint ถัง 1 × 100 (SCADA เขียน) |
+| 24 | SP2_cm | Int | 40013 | Setpoint ถัง 2 × 100 (SCADA เขียน) |
+| 26 | SP3_cm | Int | 40014 | Setpoint ถัง 3 × 100 (SCADA เขียน) |
+| 28 | Spare | Array[1..6] of Word | 40015-40020 | เผื่อขยาย |
+
+เราตั้งใจส่งระดับน้ำไป**สองแบบ**ครับ
+แบบ REAL ได้ทศนิยมครบแต่ต้องใช้ 2 register ส่วนแบบ INT × 100 ใช้ register เดียว อุปกรณ์รุ่นเก่าหรือ HMI ราคาถูกมักอ่านได้แค่แบบนี้
+
+<Callout type="tip" title="ทำไมต้องมี Spare">
+ถ้าวันหลังต้องเพิ่มข้อมูล เราจะได้เติมต่อท้ายใน Spare โดยไม่ต้องเลื่อน register เดิม
+SCADA ที่ตั้ง address ไว้แล้วจะไม่พัง
+</Callout>
+
+ต่อท้าย DB เรายังเก็บตัวนับ **ReadCount, WriteCount, ErrorCount** และ **LastStatus** ไว้ดูผลด้วย
+ตัวนับเหล่านี้อยู่หลัง offset 40 จึงอยู่นอกพื้นที่ 20 WORD ที่ให้ MB_SERVER และ client จากภายนอกมองไม่เห็น
+
+## ขั้นที่ 2 · เขียน FB_Modbus ด้วย SCL
+
+### 2.1 บอก MB_SERVER ว่ารอรับที่ไหน
+
+MB_SERVER ต้องการข้อมูล connection ในรูป **TCON_IP_v4** ครับ เราเก็บไว้เป็นตัวแปร Static ใน FB แล้วเติมค่าทุก scan
+
+```pascal
+#conn.InterfaceId := "Local~PROFINET_interface_1";  // HW ID ของพอร์ต X1
+#conn.ID := 16#1;                // connection ID ต้องไม่ซ้ำกับ connection อื่นใน CPU
+#conn.ConnectionType := 16#0B;   // 11 = TCP
+#conn.ActiveEstablished := FALSE; // passive: PLC เป็นฝ่ายรอ client
+#conn.RemoteAddress.ADDR[1] := 0; // 0.0.0.0 = รับ client จาก IP ไหนก็ได้
+#conn.RemoteAddress.ADDR[2] := 0;
+#conn.RemoteAddress.ADDR[3] := 0;
+#conn.RemoteAddress.ADDR[4] := 0;
+#conn.RemotePort := 0;
+#conn.LocalPort := 502;           // พอร์ตมาตรฐานของ Modbus TCP
+```
+
+![FB_Modbus ใน TIA Portal V20 ส่วน Static มี mbServer และ mbServer2 ชนิด MB_SERVER กับ conn และ conn2 ชนิด TCON_IP_v4 ด้านล่างเป็นโค้ด SCL ที่ตั้ง InterfaceId ID ConnectionType ActiveEstablished RemoteAddress และ LocalPort 502](./fb-modbus-conn.webp)
+
+ในภาพจะเห็นตัวแปร **mbServer2** กับ **conn2** ด้วย เราเพิ่มมันทีหลังเพราะกับดักข้อแรก เดี๋ยวเล่าในขั้นที่ 6 ครับ
+
+### 2.2 คัดลอกค่าจากโปรแกรมเดิมเข้า register
+
+```pascal
+"DB_MB".Level1 := "DB_HMI".Tank1.PV;
+"DB_MB".Level1_cm := REAL_TO_INT("DB_HMI".Tank1.PV * 100.0);
+"DB_MB".Status.%X0 := "DB_HMI".Pump_Run;
+"DB_MB".Status.%X1 := "DB_HMI".Tank1.Sts_Auto;
+"DB_MB".Heartbeat := DINT_TO_INT("DB_HMI".Heartbeat MOD 32768);
+// ... Level2, Level3 และบิตอื่นของ Status เขียนแบบเดียวกัน
+```
+
+เราไม่ให้ Modbus แตะ DB_HMI ตรง ๆ ครับ
+DB_MB เป็น**ด่านกลาง**ที่เราเลือกได้เองว่าจะเปิดอะไรให้คนนอกเห็น ส่วนโปรแกรมเดิมและ SCADA ตัวเดิมที่ใช้ S7 driver ทำงานต่อได้เหมือนเดิม
+
+### 2.3 รับ Setpoint ที่ client เขียนมา
+
+Setpoint มีสองทางที่เปลี่ยนได้ คือจาก Modbus และจาก SCADA ตัวเดิม เราจึงใช้กติกานี้
+
+- ถ้า register เปลี่ยนจากรอบก่อน แปลว่า client เขียนมา ให้เอาค่าไปเป็น SP ใหม่
+- ถ้าไม่เปลี่ยน ให้เขียน SP ปัจจุบันกลับลง register เพื่อให้ client เห็นค่าล่าสุดเสมอ
+
+```pascal
+IF #initDone AND "DB_MB".SP1_cm <> #lastSP[1] THEN
+    "DB_HMI".Tank1.SP := INT_TO_REAL("DB_MB".SP1_cm) / 100.0;   // client เขียนมา
+ELSE
+    "DB_MB".SP1_cm := REAL_TO_INT("DB_HMI".Tank1.SP * 100.0);   // ส่ง SP ปัจจุบันกลับ
+END_IF;
+#lastSP[1] := "DB_MB".SP1_cm;
+// ... SP2, SP3 แบบเดียวกัน แล้วตั้ง #initDone := TRUE ท้ายส่วนนี้
+```
+
+`#initDone` กันไม่ให้ scan แรกหลัง STOP→RUN เข้าใจผิดว่ามีคนเขียนค่ามา
+
+### 2.4 เรียก MB_SERVER ทุก scan
+
+```pascal
+#mbServer(DISCONNECT := FALSE,
+          MB_HOLD_REG := P#DB6.DBX0.0 WORD 20,
+          CONNECT := #conn);
+
+IF #mbServer.DR THEN  "DB_MB".ReadCount := "DB_MB".ReadCount + 1;  END_IF;
+IF #mbServer.NDR THEN "DB_MB".WriteCount := "DB_MB".WriteCount + 1; END_IF;
+IF #mbServer.ERROR THEN
+    "DB_MB".ErrorCount := "DB_MB".ErrorCount + 1;
+    "DB_MB".LastStatus := #mbServer.STATUS;
+END_IF;
+```
+
+- **MB_HOLD_REG** ชี้ไปที่ 20 WORD แรกของ DB_MB ในโปรเจกต์ของเรา DB_MB ได้เลข **DB6** ถ้าของคุณได้เลขอื่น ให้แก้ตัวเลขใน pointer ตาม
+- **DR** เป็น TRUE เมื่อ client อ่านเสร็จ ส่วน **NDR** เป็น TRUE เมื่อ client เขียนค่าใหม่ลงมา ทั้งคู่เป็น TRUE **แค่ scan เดียว** เราจึงนับไว้ใน DB
+- MB_SERVER ต้อง**ถูกเรียกทุก scan** ห้ามเรียกแบบมีเงื่อนไข เพราะมันต้องคอยรับ connection และตอบคำขออยู่ตลอด
+
+แล้วเรียก `"IDB_Modbus"();` ใน OB แบบ Program cycle เราใช้ OB123 แยกจาก OB30 ที่คุม PID
+
+## ขั้นที่ 3 · Download แล้วทดสอบจากเครื่องเรา
+
+Compile แล้ว download ลง PLC_TankPlant จากนั้นเช็กว่าพอร์ต 502 เปิดแล้วด้วย PowerShell
+
+```powershell
+Test-NetConnection 10.0.1.10 -Port 502 -InformationLevel Quiet
+# True
+```
+
+แล้วลองอ่าน 14 register ด้วยสคริปต์ Python ที่ส่งคำสั่ง Modbus function code 3 ตรง ๆ ผลที่ได้คือ
+
+```text
+words ['0x4020', '0x21', '0x4040', '0x74', '0x4000', '0x0', '0xfa', '0x12c', '0xc8', '0xf', '0x1ac7', '0xfa', '0x12c', '0xc8']
+float big-endian HR1 2.5000078678131104   swapped 3.053575088804066e-39
+float big-endian HR3 3.000027656555176    swapped 1.0675966111468195e-38
+float big-endian HR5 2.0                  swapped 2.2958874039497803e-41
+ints [250, 300, 200, 15, 6855, 250, 300, 200]
+```
+
+ค่าที่ได้ตรงกับใน PLC ทุกตัวครับ ระดับน้ำ 2.5, 3.0 และ 2.0 m, Status 15 (ปั๊มเดินและทั้ง 3 ถังอยู่ใน Auto) และ Setpoint 250, 300 และ 200
+
+ลองดูคอลัมน์ **swapped** ด้วย นั่นคือค่าที่ได้ถ้าสลับลำดับ register สองตัวของ REAL
+ตัวเลขผิดจนดูออกทันที เดี๋ยวเราจะกลับมาเรื่องนี้ตอนตั้ง Ignition
+
+เปิด **DB_MB** ใน TIA แล้วกด **Monitor all** เพื่อยืนยันอีกฝั่ง
+
+![ตาราง DB_MB ในโหมด Monitor มีคอลัมน์ Offset Level1 3.298294 Level2 3.01551 Level3 2.005136 Level1_cm 330 Status 16#000F Heartbeat 2803 SP1_cm 320 SP2_cm 300 SP3_cm 200 ReadCount 254 WriteCount 1 LastStatus 16#8383 และ ErrorCount 20](./db-mb-monitor.webp)
+
+ภาพนี้แคปหลังทดลองครบแล้ว จึงเห็น **SP1_cm = 320** ที่ Ignition เขียนมา และ **LastStatus = 16#8383** ที่ค้างมาจากกับดักข้อที่สามครับ
+
+## ขั้นที่ 4 · ตั้ง Ignition ให้เป็น Modbus Client
+
+### 4.1 สร้าง Device
+
+ใน Gateway ไปที่ **Config → OPC UA → Device Connections → Create new Device...** เลือก **Modbus TCP**
+แล้วตั้งค่าแค่นี้
+
+| ช่อง | ค่า |
+|---|---|
+| Name | TankPlantMB |
+| Hostname | 10.0.1.10 |
+| Port | 502 |
+
+![หน้าตั้งค่า Device TankPlantMB ใน Ignition Gateway ส่วน Connectivity มี Hostname 10.0.1.10 Port 502 และ Communication Timeout 2000](./ign-device-connectivity.webp)
+
+ติ๊ก **Show advanced properties** แล้วดูสองช่องนี้ให้ดีครับ เราปล่อยเป็นค่าเริ่มต้นทั้งคู่
+
+![ส่วน Advanced ของ Device TankPlantMB ที่ Reverse Word Order ไม่ได้ติ๊ก ค่าเริ่มต้น false และ Zero-based Addressing ไม่ได้ติ๊ก ค่าเริ่มต้น false มีคำอธิบายว่าถ้า false ช่วง address จะเริ่มที่ 1](./ign-device-advanced.webp)
+
+- **Reverse Word Order = false** แปลว่า register ตัวแรกของ REAL เป็นครึ่งบน (high word) ตรงกับที่ S7-1500 เก็บ REAL ใน DB แบบไม่ optimized ค่าจึงออกมาถูกโดยไม่ต้องแก้
+- **Zero-based Addressing = false** แปลว่าใน Ignition **HR1 คือ 40001** ซึ่งตรงกับ WORD แรกของ DB_MB
+
+กด Save แล้ว Device จะขึ้นสถานะ **Connected**
+
+![รายการ Device Connections ใน Ignition Gateway แถว TankPlantMB ชนิด Modbus TCP คำอธิบาย S7-1500 MB_SERVER on PLCSIM Advanced สถานะ Connected อยู่ใต้ TankPlant ที่ใช้ driver Siemens S7-1500](./ign-device-list.webp)
+
+ตอนนี้ PLC ตัวเดียวกันมี Device ใน Ignition สองตัวครับ ตัวหนึ่งต่อด้วย S7 driver อีกตัวต่อด้วย Modbus TCP
+เราจะใช้ตัว S7 เป็น**พยานอิสระ**ว่าสิ่งที่เขียนผ่าน Modbus ไปถึง PLC จริง
+
+### 4.2 สร้าง Tag
+
+OPC Item Path ของ Modbus ใน Ignition เขียนเป็น `ns=1;s=[ชื่อDevice]ชนิดและเลข` เช่น
+
+| Tag | OPC Item Path | Data type | หมายเหตุ |
+|---|---|---|---|
+| Level1 | `ns=1;s=[TankPlantMB]HRF1` | Float4 | HRF = REAL 2 register เริ่มที่ HR1 |
+| Level2 | `ns=1;s=[TankPlantMB]HRF3` | Float4 | |
+| Level3 | `ns=1;s=[TankPlantMB]HRF5` | Float4 | |
+| Level1_cm | `ns=1;s=[TankPlantMB]HR7` | Int2 | HR = INT 16 bit มีเครื่องหมาย |
+| Status | `ns=1;s=[TankPlantMB]HRUS10` | Int4 | HRUS = 16 bit ไม่มีเครื่องหมาย |
+| PumpRun | `ns=1;s=[TankPlantMB]HR10.0` | Boolean | อ่านบิต 0 ของ register 10 |
+| Heartbeat | `ns=1;s=[TankPlantMB]HR11` | Int2 | |
+| SP1_cm | `ns=1;s=[TankPlantMB]HR12` | Int2 | เขียนได้ |
+
+สังเกตว่า Level2 อยู่ที่ **HRF3** ไม่ใช่ HRF2 เพราะ Level1 กิน HR1 และ HR2 ไปแล้วครับ
+
+## ขั้นที่ 5 · พิสูจน์ผลทั้งขาอ่านและขาเขียน
+
+เราทำหน้า Perspective เล็ก ๆ หนึ่งหน้า แสดง tag ทุกตัวคู่กับ Modbus address และ Quality
+คอลัมน์ขวาสุดมีช่องเขียน Setpoint และข้อความเล็ก ๆ ที่อ่าน SP **จาก Device S7** มาเทียบ
+
+เราพิมพ์ **320** ลงช่อง SP1_cm แล้วรอสักครู่
+
+![หน้า Perspective TankPlantMB แสดง Modbus 40001-40014 คู่กับ address ของ Ignition HRF1 HRF3 HRF5 HR7 ถึง HR14 ค่า Level1 3.004 Level2 3.062 Level3 2.033 Status 15 Heartbeat 1945 Quality Good ทุกแถว ช่อง SP1_cm เป็น 320 และข้อความ PLC SP (S7 driver) = 3.20 m แถวล่างสุดสีแดงคือ Trap/Level1_offByOne ที่ HRF2 ได้ค่า 2.576E4 แต่ Quality ยัง Good](./scada-modbus-write.webp)
+
+- ทุก tag ขึ้น **Good** และ Heartbeat เดินขึ้นเรื่อย ๆ
+- **PLC SP (S7 driver) = 3.20 m** ยืนยันจากอีกช่องทางว่า 320 ที่เขียนผ่าน Modbus ไปเป็น Setpoint 3.20 m ใน PLC แล้ว
+- ฝั่ง PLC **WriteCount** ขึ้นเป็น 1 ตามภาพ DB_MB ในขั้นที่ 3
+
+หน้าจอหลักของระบบถังน้ำก็เห็นผลทันทีครับ TK-101 ได้ SP 3.20 และ PID_Compact เริ่มเปิดวาล์วเติมน้ำขึ้นไปหา
+
+![หน้าจอ Ignition Perspective ของระบบถังน้ำ 3 ใบ TK-101 ระดับ 3.09 m กำลังขึ้นไปหา SP 3.20 วาล์ว FCV-101 เปิด 72.2 % TK-102 อยู่ที่ 3.06 m SP 3.00 และ TK-103 อยู่ที่ 2.03 m SP 2.00](./scada-overview-after-write.webp)
+
+แถวสีแดงล่างสุดของหน้า Modbus ยังไม่ต้องสนใจตอนนี้ครับ มันคือกับดักข้อที่สองที่เราใส่ไว้ให้ดู
+
+## ขั้นที่ 6 · กับดัก 3 ข้อที่เจอระหว่างทดลอง
+
+### 6.1 กับดักที่ 1 · MB_SERVER หนึ่งตัวรับ client ได้ตัวเดียว
+
+ตอนที่ Ignition ต่ออยู่ เราลองรันสคริปต์ Python อ่านค่าอีกตัว ผลคือ
+
+```text
+ConnectionRefusedError: [WinError 10061] No connection could be made because the target machine actively refused it
+```
+
+ทดลองซ้ำด้วยสคริปต์ที่เปิด connection ค้างไว้หนึ่งตัวแล้วเปิดตัวที่สอง ก็ได้ผลเดิม ตัวแรกอ่านได้ ตัวที่สองถูกปฏิเสธทันที
+
+**MB_SERVER หนึ่ง instance ดูแล TCP connection ได้ทีละหนึ่งตัว** ถ้าหน้างานมี SCADA หนึ่งตัวกับเครื่องมือของช่างอีกหนึ่งตัว ต้องมี instance สองตัว
+
+วิธีแก้คือเพิ่ม MB_SERVER อีกตัว ใช้ **port 502 เดิม** แต่ **connection ID ต่างกัน** และชี้ไปที่ register ชุดเดียวกัน
+
+```pascal
+#conn2 := #conn;     // ค่าเหมือน conn ทุกอย่าง
+#conn2.ID := 16#2;   // ยกเว้น connection ID
+
+#mbServer2(DISCONNECT := FALSE,
+           MB_HOLD_REG := P#DB6.DBX0.0 WORD 20,
+           CONNECT := #conn2);
+```
+
+![โค้ด FB_Modbus ในโหมด Monitor มีการเรียก mbServer กับ conn และ mbServer2 กับ conn2 ที่ใช้ MB_HOLD_REG P#DB6.DBX0.0 WORD 20 เหมือนกัน ด้านล่างเป็นเงื่อนไข DR OR และ NDR OR ของทั้งสองตัว ReadCount ขึ้นเป็น 234](./fb-modbus-call-monitor.webp)
+
+หลังแก้ Ignition ต่ออยู่บน instance แรก ส่วนสคริปต์ Python ต่อเข้า instance ที่สองได้ และอ่านค่าได้ครบ
+
+<Callout type="story" title="Download แล้วยังต่อไม่ได้ ต้อง STOP แล้ว RUN">
+หลัง download FB ที่มี instance ที่สองครั้งแรก instance เดิมขึ้น ERROR **16#80A3** ซ้ำทุก scan และ client ตัวที่สองยังต่อไม่ได้
+เราสั่ง CPU ไป STOP แล้วกลับมา RUN หนึ่งครั้ง ทั้งสอง instance ก็เริ่มรับ connection ได้ปกติ
+ถ้าเจออาการนี้หลังแก้โปรแกรมที่มี connection เปิดค้างอยู่ ลอง STOP→RUN ก่อนไล่หาสาเหตุอื่น และอย่าลืมว่า DB ที่เป็น NON_RETAIN จะกลับไปค่าเริ่มต้น
+</Callout>
+
+### 6.2 กับดักที่ 2 · ผิดไป 1 register แต่ Quality ยัง Good
+
+นี่คือกับดักที่อันตรายที่สุดครับ เพราะ**ไม่มีอะไรฟ้องเลย**
+
+เราสร้าง tag ทดลองชื่อ `Trap/Level1_offByOne` ที่อ่าน **HRF2** แทน HRF1
+แบบเดียวกับที่เกิดเมื่ออุปกรณ์ปลายทางนับ register จาก 0 แต่เราตั้ง Ignition ให้นับจาก 1 หรือกลับกัน
+
+ผลคือ tag นี้อ่าน register 40002 กับ 40003 มาประกอบเป็น REAL ครึ่งหลังของ Level1 กับครึ่งแรกของ Level2
+ค่าที่ได้กระโดดไปมาระหว่าง **2.576E4, -2.876E13, 2.718E23** ตามระดับน้ำที่เปลี่ยน แต่ **Quality เป็น Good ตลอด**
+
+![แถวสีแดงล่างสุดของหน้า Modbus คือ Trap/Level1_offByOne ที่ address HRF2 ค่า -2.876E13 Quality Good และข้อความ off by one register: Good quality, wrong number ส่วนแถวอื่นเป็นค่าปกติ Level1 2.544 Level2 3.038 Level3 2.039](./scada-modbus-tags.webp)
+
+Modbus ไม่รู้ว่าข้อมูลใน register คืออะไร มันส่งตัวเลข 16 bit ตามที่ขอเท่านั้น
+ถ้าขอผิดตัว เราก็ได้ตัวเลขผิดที่หน้าตาถูกต้องทุกอย่าง
+
+วิธีป้องกันที่เราใช้
+
+- **ตกลงกันให้ชัดว่า 40001 คือ WORD แรกของ MB_HOLD_REG** แล้วเขียนตาราง register map แบบในขั้นที่ 1 ส่งให้ทีม SCADA
+- **ใส่ค่าที่รู้ล่วงหน้าไว้ในตำแหน่งแรก ๆ** เช่น Status ที่ควรเป็น 15 หรือ Heartbeat ที่ต้องเดินตลอด ถ้าค่านี้ผิดหรือไม่เดิน แปลว่า address เลื่อน
+- ถ้าอุปกรณ์อีกฝั่งนับจาก 0 ให้ติ๊ก **Zero-based Addressing** ที่ Device แทนการบวกลบเลขเองในแต่ละ tag
+
+<Callout type="note" title="แล้วเรื่องลำดับ word ล่ะ">
+REAL ที่ได้จาก S7-1500 ตรงกับค่าเริ่มต้นของ Ignition (Reverse Word Order = false) อยู่แล้ว ในการทดลองนี้ค่าออกมาถูกตั้งแต่แรก
+แต่อุปกรณ์ยี่ห้ออื่นอาจส่ง low word ก่อน อาการคือได้ตัวเลขเล็กหรือใหญ่ผิดปกติ แบบคอลัมน์ swapped ในขั้นที่ 3
+ให้แก้ที่ช่อง **Reverse Word Order** ของ Device ไม่ใช่สลับ register ในโปรแกรม PLC
+</Callout>
+
+### 6.3 กับดักที่ 3 · Address ผิดตัวเดียว ทำให้ทั้งชุดเป็น Bad
+
+เราลองเพิ่ม tag อีกตัวที่อ่าน **HRF0** ซึ่งไม่มีอยู่จริงเมื่อนับจาก 1
+คิดว่าจะเสียแค่ tag นั้นตัวเดียว แต่ผลคือ **ทุก tag ของ Device นี้เป็น Bad ทั้งหมด**
+
+![หน้า Modbus ตอนที่มี tag HRF0 อยู่ ทุกแถวมีกรอบสีแดงและ Quality เป็น Bad ทั้งหมด ตั้งแต่ Level1 ถึง SP3_cm และแถว Trap ค่าที่เห็นเป็นค่าสุดท้ายก่อน Bad](./scada-modbus-hr0-bad.webp)
+
+ฝั่ง PLC ตอนนั้น ErrorCount เพิ่มขึ้นเรื่อย ๆ และ LastStatus เป็น **16#8383** ทุกครั้ง แปลว่า MB_SERVER ปฏิเสธคำขอที่ address อยู่นอกพื้นที่ที่เราให้ไว้
+
+เราเข้าใจว่าสาเหตุคือ Ignition **รวม tag ที่อยู่ใกล้กันเป็นคำขอเดียว** เพื่อลดจำนวนรอบสื่อสาร (ช่อง Span Gaps ที่ติ๊กไว้เป็นค่าเริ่มต้นในภาพ Advanced ด้านบน)
+เมื่อคำขอนั้นมี address ผิดอยู่ตัวเดียว PLC ตอบ error กลับมาทั้งคำขอ ทุก tag ที่อยู่ในคำขอเดียวกันจึงเสียไปด้วย
+
+พอลบ tag HRF0 ออก ทุก tag กลับมา Good ภายในไม่กี่วินาที
+
+<Callout type="tip" title="ลำดับการไล่เมื่อทั้ง Device เป็น Bad">
+ถ้า Device ขึ้น Connected แต่ tag ทั้งชุดเป็น Bad อย่าเพิ่งสงสัยสาย ให้ดู STATUS ของ MB_SERVER ฝั่ง PLC ก่อน
+แล้วไล่หา tag ที่เพิ่งเพิ่มหรือแก้ล่าสุด มักมีตัวที่ address เกินขอบเขตอยู่หนึ่งตัว
+</Callout>
+
+## เรื่องเล็กที่ควรรู้ · DR ไม่ขึ้นเมื่อ client ปิด connection ทันที
+
+ตอนทดสอบด้วยสคริปต์ที่เปิด connection อ่านครั้งเดียวแล้วปิด ReadCount ใน PLC ไม่ขยับเลย แต่ ErrorCount ขึ้นทีละ 1 พร้อม STATUS **16#80C5**
+พอเปลี่ยนเป็นเปิด connection ค้างไว้แล้วอ่าน 20 ครั้ง ReadCount ขึ้น 20 ตรงตามจำนวน
+
+แปลว่าการที่ client ปิด connection เองถูกนับเป็น ERROR หนึ่งครั้ง และในการทดลองของเรา DR ของคำขอสุดท้ายก่อนปิดไม่ถูกนับ
+**อย่าใช้ ErrorCount อย่างเดียวตัดสินว่าลิงก์มีปัญหา** ให้ดู STATUS ประกอบ และให้ SCADA เปิด connection ค้างไว้แบบที่ Ignition ทำ
+
+<Callout type="safety" title="Modbus TCP ไม่มีการยืนยันตัวตน">
+ใครก็ตามที่ต่อถึงพอร์ต 502 ของ PLC ได้ จะอ่านและเขียน register ที่เราเปิดไว้ได้ทันที
+งานจริงควรใส่ IP ของ SCADA ลงใน **RemoteAddress** ของ TCON_IP_v4 แทน 0.0.0.0 เปิดเฉพาะ register ที่จำเป็น แยกวงเครือข่าย OT
+และตรวจค่าทุกตัวที่ client เขียนเข้ามา เช่น จำกัดช่วง Setpoint ก่อนส่งให้ PID
+</Callout>
+
+## สรุปจุดที่ต้องระวัง
+
+| อาการ | สาเหตุที่เราเจอหรือพบบ่อย | วิธีแก้ |
+|---|---|---|
+| Client ตัวที่สองถูก refuse | MB_SERVER หนึ่ง instance รับได้หนึ่ง connection | เพิ่ม instance ใช้ port 502 เดิม แต่ connection ID ใหม่ |
+| ERROR 16#80A3 ซ้ำทุก scan หลัง download | connection เดิมยังค้างจากโปรแกรมก่อนหน้า | STOP แล้ว RUN CPU หนึ่งครั้ง |
+| ค่าแปลกมาก แต่ Quality Good | address เลื่อนไป 1 register (นับ 0 กับนับ 1 ไม่ตรงกัน) | ยึด 40001 = WORD แรก ใช้ Zero-based Addressing ให้ตรงอุปกรณ์ และดูค่าที่รู้ล่วงหน้า |
+| REAL ได้ตัวเลขเล็กหรือใหญ่ผิดปกติ | ลำดับ word ของสองฝั่งไม่ตรงกัน | ตั้ง Reverse Word Order ที่ Device |
+| Device Connected แต่ทุก tag Bad, STATUS 16#8383 | มี tag ตัวหนึ่งขอ address นอกพื้นที่ | หา tag ที่ address ผิดแล้วแก้หรือลบ |
+| ReadCount ไม่ขึ้น แต่ ErrorCount ขึ้นพร้อม 16#80C5 | client เปิดแล้วปิด connection ทุกครั้ง | ให้ client เปิด connection ค้างไว้ |
+
+<Quote en="Good quality only means the device answered. It doesn't mean you asked the right question." kicker="// MODBUS DEBUG">
+Quality Good แปลว่าอุปกรณ์**ตอบ**กลับมา ไม่ได้แปลว่าเรา**ถามถูกตัว**
+</Quote>
+
+Modbus TCP เป็นโปรโตคอลที่เรียบง่ายจนหลายคนคิดว่าไม่มีอะไรต้องระวังครับ
+แต่ความเรียบง่ายนี่แหละที่ทำให้ค่าผิดหน้าตาเหมือนค่าถูก การมี register map ที่ชัด และค่าที่รู้ล่วงหน้าไว้ตรวจ จะช่วยได้มากตอนไปหน้างานจริง
+
+## แหล่งอ้างอิง
+
+- Siemens Industry Online Support, Entry ID 102020340: [Modbus/TCP with S7-1500 and S7-1200, application example (PDF)](https://support.industry.siemens.com/cs/attachments/102020340/NET_Modbus_TCP_S7-1500_S7-1200_en.pdf)
+- TIA Portal V20 Information System: หัวข้อ **MB_SERVER** (ความหมายของ MB_HOLD_REG, DR, NDR และรหัส STATUS)
+- Inductive Automation, Ignition 8.1 User Manual: [Modbus Addressing](https://docs.inductiveautomation.com/docs/8.1/ignition-modules/opc-ua/opc-ua-drivers/modbus/modbus-addressing)
