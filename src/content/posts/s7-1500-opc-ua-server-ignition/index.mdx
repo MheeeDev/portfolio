@@ -1,0 +1,288 @@
+---
+title: OPC UA Server บน S7-1500 · ต่อ Ignition แบบเข้ารหัส Step by Step พร้อม 3 ด่านที่ต้องผ่านก่อนได้ค่าแรก
+summary: สอนเปิด OPC UA Server บน S7-1500 ที่จำลองด้วย PLCSIM Advanced ตั้ง security ให้ต้องเข้ารหัส ต่อ Ignition ด้วย Basic256Sha256 อ่านและเขียนค่าจริง แล้วจำกัดสิทธิ์ให้ client เขียนได้เฉพาะ Setpoint พร้อม 3 ด่านที่เจอจริงระหว่างทาง
+date: 2026-12-03
+category: plc
+tags: [S7-1500, OPC UA, Security, Certificate, Ignition, TIA Portal V20, PLCSIM Advanced, Simulation]
+lang: th
+cover: ./cover.webp
+coverAlt: ภาพปก Trust first. Then data. OPC UA Server บน S7-1500 ต่อ Ignition แบบเข้ารหัส มีภาพจริงของ OPC Quick Client ที่กางเห็น PLC_TankPlant DataBlocksGlobal และ DB_HMI ตาราง Security policies ใน TIA ที่เหลือแค่ Basic256Sha256 และแถวใบรับรอง PLC-TankPlant ใน Quarantined พร้อมปุ่ม Trust ป้าย Basic256Sha256 Sign และ Encrypt ไม่มี None ป้าย Bad_NotWritable เขียน PV ไม่ได้ SP ยังเขียนได้ และโลโก้ TIA Portal V20 PLCSIM Advanced กับ Ignition 8.1
+draft: false
+---
+
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+
+ใน[บทความ Modbus TCP](/blog/s7-1500-modbus-tcp-mb-server-ignition) เราเห็นแล้วว่า register ที่ผิดไปตัวเดียวก็ได้ตัวเลขผิดที่ Quality ยังเป็น Good
+สาเหตุคือ Modbus ส่งแค่ตัวเลข 16 bit ไม่มีชื่อ ไม่มีชนิดข้อมูล และไม่มีการยืนยันตัวตน
+
+**OPC UA** แก้ทั้งสามเรื่องนี้ครับ client อ้างข้อมูลด้วย**ชื่อ** เช่น `"DB_HMI"."Tank1"."PV"` ได้ชนิดข้อมูลมาด้วย และคุยกันผ่านช่องที่**เซ็นและเข้ารหัส**ได้
+S7-1500 มี OPC UA Server อยู่ในตัว CPU ไม่ต้องเขียนโปรแกรมสื่อสารเลยสักบรรทัด
+
+บทความนี้เราจะเปิด OPC UA Server บน **PLC_TankPlant** (10.0.1.10) ตัวเดิมของซีรีส์ แล้วให้ **Ignition 8.1** ต่อเข้ามาแบบเข้ารหัส
+ระหว่างทางเราเจอ**สามด่าน**ที่ทำให้ยังไม่ได้ค่าแรก ทุกด่านมีภาพจริงจากเครื่องที่ระบบรันอยู่ครับ
+
+<Quote en="With OPC UA, the hard part is not the data. It's the trust." kicker="// OPC UA · S7-1500 · IGNITION">
+งานยากของ OPC UA ไม่ใช่การอ่านค่า แต่คือการทำให้สองฝั่ง**ไว้ใจกัน**
+</Quote>
+
+<StatStrip items={[
+  { value: '4840', label: 'พอร์ตมาตรฐานของ OPC UA Server บน S7-1500' },
+  { value: '0', label: 'บรรทัดโปรแกรมที่ต้องเขียนเพิ่มใน PLC' },
+  { value: '256', unit: 'bit', label: 'Basic256Sha256 Sign & Encrypt ที่เราบังคับใช้' },
+  { value: '3', label: 'ด่านที่เจอจริงก่อนได้ค่าแรก' },
+]} />
+
+## เทียบกับสองบทความก่อน
+
+| | PUT/GET | Modbus TCP | OPC UA |
+|---|---|---|---|
+| อ้างข้อมูลด้วย | address ตรง ๆ | เลข register | **ชื่อ tag** |
+| ชนิดข้อมูล | ต้องรู้เอง | ต้องรู้เอง (16 bit) | ส่งมากับค่า |
+| เขียนโปรแกรมใน PLC | ฝั่ง client | ต้องมี MB_SERVER | **ไม่ต้อง** |
+| เข้ารหัส / ยืนยันตัวตน | ไม่มี | ไม่มี | **มี** |
+| License บน S7-1500 | ไม่ต้อง | ไม่ต้อง | **ต้องมี runtime license** |
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'TIA Portal V20 (STEP 7 Professional)',
+  'S7-PLCSIM Advanced V7.0 ในโหมด PLCSIM Virtual Eth. Adapter (TCP/IP) เพื่อให้ PLC จำลองมี IP ที่ Ignition ต่อถึง',
+  'PLC ที่รันอยู่แล้ว ในบทความนี้ใช้ PLC_TankPlant (CPU 1516-3 PN/DP FW V2.9) ที่ 10.0.1.10',
+  'Ignition 8.1 และสิทธิ์เข้า Gateway Config',
+  'ถ้าเป็น PLC จริง ต้องซื้อ runtime license ของ OPC UA ตามขนาด CPU',
+]} />
+
+## ขั้นที่ 1 · เปิด OPC UA Server
+
+เปิด **Device configuration** เลือก CPU แล้วไปที่ **Properties → General → OPC UA → General**
+ติ๊ก **Activate OPC UA server**
+
+<Callout type="tip" title="ติ๊กไม่ติด? ดูว่ายัง Online อยู่หรือเปล่า">
+ครั้งแรกเรากดช่องนี้แล้วไม่มีอะไรเกิดขึ้นเลย สาเหตุคือ TIA ยัง Go online ค้างจากการ Monitor DB ก่อนหน้า
+ระหว่าง online หน้า Hardware configuration จะแก้ไม่ได้ กด **Go offline** ก่อนแล้วค่อยติ๊ก
+</Callout>
+
+TIA จะขึ้นกล่องเตือนนี้ทันทีครับ
+
+![กล่อง Security note ของ OPC UA server ใน TIA Portal V20 เตือนว่าการเปิด OPC UA server ลดการป้องกันการเข้าถึงที่ไม่ได้รับอนุญาต และโดยค่าเริ่มต้น client ทุกตัวเข้าถึง server ได้ ให้ใช้ OPC UA security settings จำกัดการเข้าถึง](./security-note.webp)
+
+ข้อความสำคัญคือ **"Every OPC UA client is allowed to access the server by default"** ซึ่งเราจะแก้ในขั้นที่ 3
+
+![หน้า OPC UA ของ CPU ที่ติ๊ก Activate OPC UA server แล้ว Application name เป็น SIMATIC.S7-1500.OPC-UA.Application:PLC_TankPlant และ Server addresses มี opc.tcp://10.0.1.10:4840 กับ opc.tcp://192.168.1.1:4840](./activate-server.webp)
+
+ด้านล่างจะเห็น **Server addresses** ที่ client ใช้ต่อเข้ามา ของเราคือ `opc.tcp://10.0.1.10:4840`
+ส่วนหน้า **Server → General** มีตัวเลือก **Enable standard SIMATIC server interface** ติ๊กไว้ให้แล้ว แปลว่า DB และ tag ทุกตัวที่ตั้งให้ Accessible from HMI/OPC UA จะถูกเปิดให้ client มองเห็นอัตโนมัติ
+
+## ขั้นที่ 2 · ด่านที่ 1 · Runtime license
+
+เรา compile ทันทีหลังเปิด server แล้วได้ error นี้
+
+![ผลการ compile ใน TIA Portal V20 มี 1 error ที่ PLC_TankPlant ข้อความ Type of purchased license: The selected OPC UA license is not sufficient. To use OPC UA, please purchase the correct license and select it.](./compile-license-error.webp)
+
+OPC UA บน S7-1500 ต้องมี **runtime license** และขนาดของ license ขึ้นกับรุ่น CPU
+ดูได้ที่ **Properties → Runtime licenses → OPC UA** ช่อง Type of required license บอกว่า CPU 1516 ต้องใช้ **SIMATIC OPC UA S7-1500 medium** แต่ช่อง purchased ยังเป็น No license
+
+![หน้า Runtime licenses ช่อง Type of required license เป็น SIMATIC OPC UA S7-1500 medium และช่อง Type of purchased license เป็น No license พื้นสีแดง](./license-none.webp)
+
+เลือกช่อง purchased ให้ตรงกับที่ต้องการ แล้ว compile ใหม่จะผ่าน
+
+![หน้า Runtime licenses หลังเลือก Type of purchased license เป็น SIMATIC OPC UA S7-1500 medium ตรงกับ Type of required license](./license-medium.webp)
+
+<Callout type="safety" title="ช่องนี้คือการยืนยันว่าเราซื้อแล้ว">
+TIA ไม่ได้ตรวจ license จริงจากช่องนี้ มันเป็นการ**ยืนยันว่าเราซื้อ license ตามขนาดนั้นมาแล้ว**
+ใน lab ที่ใช้ PLCSIM เราเลือกเพื่อให้ compile ผ่าน แต่ถ้าเป็น PLC จริงในโรงงาน ต้องซื้อ license ให้ถูกขนาดก่อนเลือกช่องนี้
+</Callout>
+
+## ขั้นที่ 3 · ปิดประตูที่เปิดไว้ตั้งแต่ต้น
+
+ไปที่ **OPC UA → Server → Security** ค่าเริ่มต้นของ TIA V20 ที่เราเจอคือ
+
+| หัวข้อ | ค่าเริ่มต้น | เราตั้งเป็น |
+|---|---|---|
+| Security policy **No security** | ติ๊ก | **เอาออก** |
+| Basic256Sha256 Sign / Sign & Encrypt | ติ๊ก | คงไว้ |
+| Server certificate | TIA สร้างให้ (PLC-TankPlant/OPCUA-1-2) | คงไว้ |
+| Automatically accept client certificates during runtime | ติ๊ก | คงไว้สำหรับ lab |
+| Guest authentication | ติ๊ก | คงไว้สำหรับ lab |
+| User name and password authentication | ไม่ติ๊ก | ไม่ติ๊ก |
+
+![รายการ Security policies ของ OPC UA server ที่เอา No security ออกแล้ว เหลือ Basic256Sha256 Sign และ Basic256Sha256 Sign & Encrypt หมายเหตุด้านบนบอกว่าถ้าเปิด No security ไว้ client ใดก็ต่อได้โดยไม่สนการตั้งค่าความปลอดภัยอื่น](./security-policies.webp)
+
+หมายเหตุในหน้านี้บอกตรง ๆ ว่า**ถ้ายังเปิด No security ไว้ client ใดก็ต่อได้โดยไม่สน security อื่นที่ตั้งไว้เลย** เราจึงเอาออกเป็นอย่างแรก
+
+![ส่วน User authentication ที่ติ๊ก Enable guest authentication ไว้ และ Enable user name and password authentication ยังไม่ติ๊ก ด้านบนเป็นช่อง Automatically accept client certificates during runtime ที่ติ๊กไว้](./user-auth.webp)
+
+<Callout type="note" title="ทำไมยังเปิด Guest ไว้">
+การยืนยันตัวตนด้วย user name และ password บน S7-1500 ผูกกับ user management ของโปรเจกต์ ซึ่งใน TIA V19 ขึ้นไปย้ายไปอยู่ในระบบ Access Control ใหม่
+เรื่องนี้ใหญ่พอจะเป็นบทความของมันเอง และเป็นบทความถัดไปของซีรีส์ ในบทความนี้เราคุมความปลอดภัยด้วยการเข้ารหัสและการจำกัดสิทธิ์เขียนในขั้นที่ 6 ก่อน
+</Callout>
+
+Compile แล้ว download หน้า Load preview จะขอ **Stop modules** เพราะเราแก้ Hardware configuration
+เมื่อ CPU กลับมา RUN ทดสอบพอร์ตได้ทันที
+
+```powershell
+Test-NetConnection 10.0.1.10 -Port 4840 -InformationLevel Quiet
+# True
+```
+
+## ขั้นที่ 4 · ต่อ Ignition เข้ากับ Server
+
+ใน Gateway ไปที่ **Config → OPC Client → OPC Connections → Create new OPC Connection... → OPC UA**
+ใส่ Endpoint URL เป็น `opc.tcp://10.0.1.10:4840` แล้วกด Next
+
+![หน้า Server Discovery ของ Ignition Gateway ช่อง Endpoint URL เป็น opc.tcp://10.0.1.10:4840](./ign-discovery.webp)
+
+Ignition เจอ server ชื่อ **SIMATIC.S7-1500.OPC-UA.Application:PLC_TankPlant** แล้วแสดง endpoint ให้เลือก
+
+![หน้า Select Endpoint มีให้เลือกแค่ 2 endpoint ที่ opc.tcp://10.0.1.10:4840 คือ Basic256Sha256 Sign และ Basic256Sha256 SignAndEncrypt ซึ่งเลือกตัวหลังไว้](./ign-endpoint.webp)
+
+สังเกตว่ามีแค่สองตัว **ไม่มี None** เลย นี่คือผลของการเอา No security ออกในขั้นที่ 3 เราเลือก **SignAndEncrypt**
+
+### 4.1 ด่านที่ 2 · ใบรับรองที่ยังไม่มีใครไว้ใจ
+
+หน้าถัดไป Ignition แสดงใบรับรองของ PLC แล้วถามว่า **Trust certificate?** โดยตั้งค่าเริ่มต้นเป็น **No**
+
+![หน้า Manage Certificate แสดงใบรับรอง Common Name PLC-TankPlant/OPCUA-1-2 Organization Siemens SHA-1 Fingerprint e6d8756f573cd0edadd373683a3bae1ebb43df3b หมดอายุ Dec 03 2037 และคำถาม Trust certificate ที่เลือก No ไว้](./ign-trust-cert.webp)
+
+เราตั้งใจกด Next ไปโดยไม่เปลี่ยน เพื่อดูว่าจะเกิดอะไรขึ้น ตั้งชื่อ connection ว่า **TankPlantUA** ปล่อย Username และ Password ว่างไว้ (เข้าแบบ guest) แล้วกด Create
+
+ผลคือ connection ขึ้น **Faulted**
+
+![รายการ OPC Connections ใน Ignition Gateway แถว TankPlantUA สถานะ Faulted มีกรอบสีแดง ส่วน Ignition OPC UA Server ขึ้น Connected](./ign-faulted.webp)
+
+ใน log ของ Gateway เขียนสาเหตุไว้ชัด
+
+```text
+UaException: status=Bad_SecurityChecksFailed,
+message=sun.security.provider.certpath.SunCertPathBuilderException:
+unable to find valid certification path to requested target
+```
+
+OPC UA แบบเข้ารหัส**ทั้งสองฝั่งต้องไว้ใจใบรับรองของอีกฝั่ง**ครับ
+ฝั่ง PLC เราติ๊ก Automatically accept client certificates ไว้ PLC จึงรับใบรับรองของ Ignition ทันที
+แต่ฝั่ง Ignition ยังไม่ไว้ใจใบรับรองของ PLC มันจึงตัดการเชื่อมต่อเอง
+
+วิธีแก้คือไปที่ **Config → OPC UA → Security → แท็บ Client** ใบรับรองของ PLC จะรออยู่ใน **Quarantined Certificates**
+
+![หน้า Client Security ของ Ignition Gateway ส่วน Quarantined Certificates มีใบรับรอง PLC-TankPlant/OPCUA-1-2 fingerprint e6d8756f573cd0ed หมดอายุ Dec 3 2037 พร้อมปุ่ม Trust และ Delete](./ign-quarantined.webp)
+
+ตรวจว่า fingerprint ตรงกับที่เห็นตอนสร้าง connection (**e6d8756f…**) แล้วกด **Trust**
+ใบรับรองจะย้ายไปอยู่ใน Trusted Certificates
+
+![หน้า Client Security หลังกด Trust ใบรับรอง PLC-TankPlant/OPCUA-1-2 อยู่ใน Trusted Certificates คู่กับ Ignition OPC UA Server และ Quarantined Certificates ว่างแล้ว](./ign-trusted.webp)
+
+ไม่กี่วินาทีต่อมา connection ก็ขึ้น **Connected**
+
+![รายการ OPC Connections แถว TankPlantUA สถานะ Connected มีกรอบสีเขียว](./ign-connected.webp)
+
+<Callout type="tip" title="ทำไมต้องเทียบ fingerprint">
+การกด Trust คือการบอกว่าเราเชื่อว่าใบรับรองนี้มาจาก PLC ตัวจริง ไม่ใช่เครื่องอื่นที่แอบอ้าง
+fingerprint คือลายนิ้วมือของใบรับรอง ถ้าตรงกับที่เห็นใน TIA หรือในหน้า Manage Certificate ก็มั่นใจได้ว่าเป็นตัวเดียวกัน
+</Callout>
+
+## ขั้นที่ 5 · Browse แล้วอ่านเขียนค่าจริง
+
+เปิด **Config → OPC Client → OPC Quick Client** แล้วกางโฟลเดอร์ **TankPlantUA → PLC_TankPlant → DataBlocksGlobal → DB_HMI**
+เราเห็น DB และตัวแปรด้วย**ชื่อเดียวกับใน TIA** โดยไม่ต้องจด offset สักตัว
+
+![OPC Quick Client ของ Ignition กางเซิร์ฟเวอร์ TankPlantUA เห็น PLC_TankPlant มีโฟลเดอร์ Counters DataBlocksGlobal ที่มี DB_Ctrl DB_HMI DB_MB และ DB_HMI มี Heartbeat Pump_Cmd Pump_Run Sim_Reset Tank1 Tank2](./ign-browse.webp)
+
+กด **[s]** ที่ Tank1 → PV เพื่อ subscribe ค่าจะขึ้นมาพร้อม address เต็มของมัน
+
+![ตาราง Subscription ใน OPC Quick Client แถว TankPlantUA Address nsu=http://www.siemens.com/simatic-s7-opcua;s="DB_HMI"."Tank1"."PV" ค่า 2.502 Quality Good](./ign-quickclient-pv.webp)
+
+address นี้คือ **Node ID** ที่เราใช้สร้าง tag ใน Ignition
+
+```text
+nsu=http://www.siemens.com/simatic-s7-opcua;s="DB_HMI"."Tank1"."PV"
+```
+
+- `nsu=` คือชื่อ namespace ของ SIMATIC ซึ่งคงที่ ต่างจากเลข `ns=3` ที่อาจเปลี่ยนได้
+- `s=` ตามด้วยชื่อตัวแปรแบบเดียวกับที่เขียนใน SCL ทุกชื่ออยู่ในเครื่องหมายคำพูด
+
+เราสร้าง tag ใน Ignition โดยตั้ง **OPC Server = TankPlantUA** และ OPC Item Path เป็น Node ID ข้างบน
+
+| Tag | Node ID (ตัด `nsu=...;` ออกเพื่อให้อ่านง่าย) | ผลที่อ่านได้ |
+|---|---|---|
+| Tank1_PV | `s="DB_HMI"."Tank1"."PV"` | 2.4998 Good |
+| Tank2_PV | `s="DB_HMI"."Tank2"."PV"` | 3.0002 Good |
+| Tank1_Auto | `s="DB_HMI"."Tank1"."Sts_Auto"` | true Good |
+| Pump_Run | `s="DB_HMI"."Pump_Run"` | true Good |
+| Heartbeat | `s="DB_HMI"."Heartbeat"` | 3420 Good |
+
+แล้วลองเขียน **Tank2_SP = 3.4** จาก Ignition ผ่าน OPC UA หลังจากนั้นอ่านค่าเดียวกันจากอีกสองช่องทางที่ต่อ PLC ตัวนี้อยู่
+
+```text
+[default]TankPlantUA/Tank2_SP   = 3.4000001   Good   (OPC UA)
+[default]TankPlant/Tank2/SP     = 3.4000001   Good   (S7 driver)
+[default]TankPlantMB/SP2_cm     = 340         Good   (Modbus จากบทความก่อน)
+```
+
+ค่าที่เขียนผ่าน OPC UA ไปถึง PLC จริง และสองช่องทางที่เป็นอิสระต่อกันเห็นค่าเดียวกันครับ
+
+## ขั้นที่ 6 · ด่านที่ 3 · client ยังเขียนได้ทุกตัว
+
+ถึงตรงนี้ทุกอย่างทำงาน แต่มีเรื่องที่ไม่ควรปล่อยไว้
+ภาพ browse ด้านบนเห็น **DB_Ctrl** ซึ่งเป็น DB ภายในที่ client ไม่ควรรู้จัก และ client ยังเขียนได้ทุกตัวแปร รวมถึง **PV** ที่เป็นค่าวัด
+
+S7-1500 คุมเรื่องนี้ได้ที่ตัวแปรแต่ละตัว ด้วยสองคอลัมน์ใน DB และ PLC data type
+
+| คอลัมน์ | ถ้าไม่ติ๊ก |
+|---|---|
+| **Accessible from HMI/OPC UA/Web API** | client มองไม่เห็นตัวแปรนี้เลย |
+| **Writable from HMI/OPC UA/Web API** | client อ่านได้ แต่เขียนไม่ได้ |
+
+เราเปิด **UDT_TankHMI** แล้วเอา Writable ออกจากทุกค่าที่เป็นสถานะและค่าวัด เหลือให้เขียนได้เฉพาะคำสั่ง, Setpoint, ManualValue และ OutletValve
+
+![PLC data type UDT_TankHMI ใน TIA Portal V20 คอลัมน์ Writable ยังติ๊กอยู่ที่ Cmd_Manual Cmd_Reset SP ManualValue และ OutletValve ส่วน Sts_Auto Sts_Manual Alm_HH Alm_LL Alm_PID PV CV Inflow Outflow และ State ไม่ติ๊กแล้ว](./udt-writable.webp)
+
+และเปิด **DB_Ctrl** แล้วเอา **Accessible from HMI/OPC UA** ออกจากตัวแปร Init
+
+ตอน download TIA บอกไว้ล่วงหน้าว่า OPC UA server จะ restart
+
+![หน้า Load preview มีแถว OPC UA server ขึ้นเครื่องหมายเตือน ข้อความ The OPC UA server will be restarted due to data changes และ Action เป็น Restart the OPC UA server](./download-opcua-restart.webp)
+
+client ทุกตัวจะหลุดชั่วครู่แล้วต่อกลับเอง ถ้าเป็นระบบจริงควรแจ้งคนที่ดูหน้าจอ SCADA อยู่ก่อน
+
+กลับไป browse ใน OPC Quick Client อีกครั้ง ใต้ **DataBlocksGlobal** เหลือแค่ DB_HMI กับ DB_MB **DB_Ctrl หายไปแล้ว**
+
+![OPC Quick Client หลัง download ใหม่ TankPlantUA → PLC_TankPlant → DataBlocksGlobal มีแค่ DB_HMI DB_MB และ Icon ไม่มี DB_Ctrl แล้ว](./ign-browse-no-ctrl.webp)
+
+หลัง download เราลองเขียนสองค่าพร้อมกันจาก Ignition
+
+```text
+[default]TankPlantUA/Tank1_PV  <- 4.9   Bad("Bad_NotWritable: The access level does not allow writing to the Node.")
+[default]TankPlantUA/Tank3_SP  <- 2.6   Good
+```
+
+PLC ปฏิเสธการเขียน PV ด้วย **Bad_NotWritable** ทันที ส่วน Setpoint ยังเขียนได้ตามปกติ
+นี่คือสิ่งที่ Modbus และ PUT/GET ทำไม่ได้ครับ สิทธิ์ถูกคุมที่**ตัวแปรแต่ละตัว**ใน PLC เอง ไม่ต้องพึ่งให้ SCADA ทุกตัวตั้งค่าถูก
+
+## สรุปจุดที่ต้องระวัง
+
+| อาการ | สาเหตุที่เราเจอ | วิธีแก้ |
+|---|---|---|
+| ติ๊ก Activate OPC UA server ไม่ได้ | TIA ยัง online อยู่ | Go offline ก่อนแก้ Hardware configuration |
+| Compile error เรื่อง license | ยังไม่ได้เลือก purchased license | เลือกให้ตรงกับ required license และซื้อจริงสำหรับ PLC จริง |
+| Client ต่อได้โดยไม่เข้ารหัส | No security ยังติ๊กอยู่ (ค่าเริ่มต้น) | เอา No security ออก เหลือ Basic256Sha256 |
+| Connection Faulted พร้อม Bad_SecurityChecksFailed | Ignition ยังไม่ไว้ใจใบรับรองของ PLC | Trust ใบรับรองใน Quarantined หลังเทียบ fingerprint |
+| Client เห็น DB ภายใน | Standard SIMATIC interface เปิดทุกตัวที่ Accessible | เอา Accessible from HMI/OPC UA ออกจากตัวแปรที่ไม่เกี่ยว |
+| Client เขียนค่าวัดได้ | Writable ติ๊กไว้ทุกตัว (ค่าเริ่มต้น) | เอา Writable ออก เหลือเฉพาะคำสั่งและ Setpoint |
+| Client หลุดหลัง download | OPC UA server restart เมื่อข้อมูลที่เปิดให้เห็นเปลี่ยน | แจ้งคนใช้งานก่อน download |
+
+<Quote en="Encrypt the channel, then decide who may write what." kicker="// OPC UA SECURITY">
+เข้ารหัสช่องสื่อสารก่อน แล้วค่อยตัดสินว่า**ใครเขียนอะไรได้บ้าง**
+</Quote>
+
+OPC UA ใช้เวลาตั้งค่าครั้งแรกนานกว่า Modbus และ PUT/GET ครับ
+แต่สิ่งที่ได้กลับมาคือ tag ที่มีชื่อ, ชนิดข้อมูลที่ถูกต้อง, ช่องสื่อสารที่เข้ารหัส และสิทธิ์เขียนที่คุมจาก PLC เอง
+บทความถัดไปเราจะต่อด้วย **Access Control ใน TIA V19 ขึ้นไป** เพื่อปิดประตูบานสุดท้ายคือ guest ที่ยังเปิดอยู่
+
+## แหล่งอ้างอิง
+
+- TIA Portal V20 Information System: หัวข้อ **OPC UA server** ของ S7-1500 (Activate OPC UA server, Security policies, Trusted clients, User authentication, Runtime licenses)
+- Siemens Industry Mall: [SIMATIC OPC UA S7-1500 runtime license (6ES7823-0BA00-1BA0)](https://mall.industry.siemens.com/mall/en/de/Catalog/Product/6ES7823-0BA00-1BA0)
+- Inductive Automation, Ignition 8.1 User Manual: หัวข้อ **OPC UA Client Connections** และ **OPC UA Security** (Trusted และ Quarantined certificates)

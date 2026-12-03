@@ -9,7 +9,7 @@ export const site = {
   sloganTh: 'ลงมือสร้าง · ทดสอบให้มั่นใจ · ส่งมอบหน้างานจริง · แล้วเอามาแชร์ต่อ',
   intro: 'แชร์ความรู้งาน Automation จากหน้างานจริง ทั้ง PLC, SCADA, OT/IT และเครื่องมือ AI ที่ช่วยให้ทำงานเร็วขึ้น',
   // "Now building" line under the hero buttons. Empty = hidden.
-  now: 'ล่าสุด: สอน Modbus TCP บน S7-1500 ด้วย MB_SERVER ต่อกับ Ignition',
+  now: 'ล่าสุด: สอน OPC UA Server บน S7-1500 ต่อ Ignition แบบเข้ารหัส',
   // "What I do" tiles on the home page.
   services: [
     { icon: 'plc', title: 'PLC & Controls', text: 'Siemens S7-1200/1500, Rockwell ControlLogix, Mitsubishi FX5U — sequences, PID loops, drives and safety.' },
