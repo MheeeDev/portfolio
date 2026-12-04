@@ -1,0 +1,429 @@
+---
+title: เก็บค่าจาก S7-1500 ลง InfluxDB แล้วโชว์ใน Grafana · ฝัง Dashboard กลับเข้า Ignition Perspective แบบ Step by Step
+summary: ต่อยอดระบบถังน้ำ 3 ใบบน PLCSIM Advanced ให้ Ignition ส่งค่าทุก 2 วินาทีเข้า InfluxDB ด้วย Gateway Timer Script สร้าง Dashboard ใน Grafana แล้วฝังกลับเข้าหน้า Perspective พร้อมสิทธิ์ token แบบเขียนอย่างเดียวและอ่านอย่างเดียว และกับดักที่เจอจริงระหว่างทำ
+date: 2026-12-04
+category: ot-it
+tags: [Ignition, InfluxDB, Grafana, Perspective, Docker, S7-1500, PLCSIM Advanced, Jython]
+lang: th
+cover: ./cover.webp
+coverAlt: ภาพปก Same tags. Second screen. ภาพจริงของหน้า Trends ใน Ignition Perspective ที่ฝัง Grafana ไว้ข้างใน มีเกจระดับน้ำ 3 ถัง กราฟระดับน้ำเทียบ Setpoint และโค้ด Gateway Timer Script ที่ส่ง line protocol เข้า InfluxDB พร้อมโลโก้ Ignition InfluxDB Grafana และ Docker
+draft: false
+---
+
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+
+ระบบถังน้ำ 3 ใบจาก[บทความแรกของซีรีส์](/blog/s7-1500-pid-compact-plcsim-advanced-ignition) มีหน้า SCADA บน Ignition อยู่แล้วครับ
+แต่พอถามว่า "เมื่อ 20 นาทีที่แล้วถัง 2 แกว่งไหม" หรือ "หลังเปลี่ยน Setpoint ระดับน้ำใช้เวลานานเท่าไรถึงนิ่ง" หน้าจอที่โชว์แค่ค่าปัจจุบันตอบไม่ได้
+
+บทความนี้เราจะเก็บค่าของทั้ง 3 ถังลง **InfluxDB** แล้วดูย้อนหลังด้วย **Grafana**
+จากนั้นฝัง Dashboard ของ Grafana กลับเข้าไปในหน้า **Perspective** ให้ operator เปิดดูได้จาก SCADA ตัวเดิม
+
+- **PLC_TankPlant** (10.0.1.10) รันบน PLCSIM Advanced V7.0 คุมระดับน้ำ 3 ถังด้วย PID_Compact
+- **Ignition 8.1** อ่านค่าผ่าน driver Siemens S7-1500 แล้วส่งต่อเข้า InfluxDB ด้วย Gateway Timer Script
+- **InfluxDB 2.7** และ **Grafana 11.3** รันบน Docker เครื่องเดียวกัน
+
+ทุกภาพในบทความเป็นภาพจริงจากเครื่องที่ระบบรันอยู่ครับ token ทุกตัวในภาพเบลอไว้แล้ว
+
+<Quote en="Same tags. Second screen." kicker="// IGNITION · INFLUXDB · GRAFANA">
+tag ชุดเดิมจาก PLC แต่ได้**หน้าจอที่สอง**ไว้ดูย้อนหลังและเทียบกันทั้งโรงงาน
+</Quote>
+
+<StatStrip items={[
+  { value: '2 s', label: 'รอบที่ Gateway Timer Script ส่งค่าเข้า InfluxDB' },
+  { value: '15', label: 'ค่าต่อรอบ (3 ถัง × 5 field) ใน 3 บรรทัด line protocol' },
+  { value: '2', label: 'token แยกสิทธิ์ ตัวหนึ่งเขียนอย่างเดียว อีกตัวอ่านอย่างเดียว' },
+  { value: '4', label: 'กับดักที่เจอจริงระหว่างทำ' },
+]} />
+
+## ภาพรวมของระบบ
+
+ข้อมูลไหลทางเดียว จาก PLC ขึ้นไปจนถึงหน้าจอ
+
+```text
+S7-1500 (PLCSIM)  --S7-->  Ignition tag [default]TankPlant
+                              |
+                              |  Gateway Timer Script ทุก 2 s
+                              v  HTTP POST line protocol
+                           InfluxDB  bucket "tankplant"
+                              |
+                              |  Flux query
+                              v
+                           Grafana dashboard
+                              |
+                              |  iframe
+                              v
+                           Perspective หน้า /trends
+```
+
+ทำไมไม่ใช้ Tag Historian ของ Ignition เลย
+
+- **Tag Historian ใช้ได้ดีมาก** ถ้าทุกคนดูผ่าน Ignition อย่างเดียว
+- แต่หลายโรงงานมี **ทีม IT หรือทีมข้อมูลที่ใช้ Grafana อยู่แล้ว** และอยากเอาข้อมูลจากหลายระบบมารวมกัน
+- InfluxDB เป็นฐานข้อมูลสำหรับข้อมูลอนุกรมเวลาโดยเฉพาะ และ Grafana อ่านได้ทันทีโดยไม่ต้องเขียน SQL
+
+บทความนี้จึงให้ Ignition เป็นคนอ่าน PLC แล้วส่งต่อ ส่วนการเก็บและการแสดงผลย้อนหลังให้ InfluxDB กับ Grafana ทำ
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'Ignition 8.1 ที่อ่าน tag จาก PLC ได้แล้ว ในบทความนี้คือ [default]TankPlant/Tank1..3',
+  'Docker Desktop สำหรับรัน InfluxDB และ Grafana',
+  'Ignition Designer เพื่อเพิ่ม Gateway Timer Script',
+  'พอร์ตว่าง 2 พอร์ต เราใช้ 8087 (InfluxDB) และ 3001 (Grafana) เพราะ 8086 กับ 3000 มี lab ตัวอื่นใช้อยู่',
+]} />
+
+## ขั้นที่ 1 · รัน InfluxDB และ Grafana ด้วย Docker Compose
+
+สร้างไฟล์ `docker-compose.yml` แล้วรัน `docker compose up -d`
+
+```yaml
+services:
+  influxdb:
+    image: influxdb:2.7
+    container_name: tank-influxdb
+    ports:
+      - "8087:8086"          # http://localhost:8087
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    container_name: tank-grafana
+    ports:
+      - "3001:3000"          # http://localhost:3001
+    environment:
+      # ให้ Dashboard แสดงใน iframe ของ Perspective ได้
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - influxdb
+    restart: unless-stopped
+
+volumes:
+  influxdb-data:
+  influxdb-config:
+  grafana-data:
+```
+
+สองจุดที่ต้องสังเกต
+
+- **`GF_SECURITY_ALLOW_EMBEDDING=true`** ถ้าไม่เปิด Grafana จะห้ามเบราว์เซอร์แสดงหน้าของมันใน iframe และขั้นที่ 7 จะได้กรอบว่าง
+- **`restart: unless-stopped`** ทำให้ container กลับมาเองเมื่อ Docker Desktop เปิดขึ้นมาใหม่ แต่ตัว Docker Desktop เองต้องเปิดก่อน เรื่องนี้กลับมากัดเราในกับดักข้อสุดท้าย
+
+## ขั้นที่ 2 · ตั้งค่า InfluxDB ครั้งแรก
+
+เปิด `http://localhost:8087` แล้วกรอกหน้า **Setup Initial User**
+
+- **Username / Password** ของผู้ดูแล
+- **Organization** ตั้งชื่อ `tankplant`
+- **Bucket** ตั้งชื่อ `tankplant` คือที่ที่ข้อมูลทั้งหมดจะไปอยู่
+
+![หน้า Setup Initial User ของ InfluxDB มีช่อง Username admin ช่อง Password และ Confirm Password เป็นจุด Initial Organization Name เป็น tankplant และ Initial Bucket Name เป็น tankplant ปุ่ม Continue มุมขวาล่าง](./influx-setup.webp)
+
+หน้าถัดไป InfluxDB จะโชว์ **operator token** ซึ่งมีสิทธิ์ทุกอย่างในระบบ
+เราเก็บไว้ในที่เก็บรหัสผ่านอย่างเดียว **ไม่เอาไปใส่ใน Ignition หรือ Grafana** เพราะขั้นต่อไปจะสร้าง token ที่สิทธิ์แคบกว่าแทน
+
+## ขั้นที่ 3 · สร้าง token แยกสิทธิ์ เขียนอย่างเดียว กับอ่านอย่างเดียว
+
+ไปที่ **Load Data → API Tokens → Generate API Token → Custom API Token**
+
+**ตัวที่ 1 ชื่อ `ignition-write`** ติ๊กเฉพาะช่อง **Write** ของ bucket `tankplant`
+
+![หน้าต่าง Generate a Custom API Token ช่อง Description เป็น ignition-write ในส่วน Buckets ติ๊ก Write ของ tankplant ไว้ช่องเดียว ส่วน All Buckets _monitoring และ _tasks ไม่ได้ติ๊ก](./influx-token-write.webp)
+
+กด Generate แล้ว InfluxDB จะแสดง token ครั้งเดียวเท่านั้น คัดลอกไปเก็บทันที
+
+![หน้าต่าง You've successfully created an API Token มีคำเตือนให้คัดลอก token ทันทีเพราะจะดูอีกไม่ได้ ช่อง token ถูกเบลอไว้ และปุ่ม Copy to clipboard](./influx-token-created.webp)
+
+**ตัวที่ 2 ชื่อ `grafana-read`** ทำแบบเดียวกัน แต่ติ๊กเฉพาะช่อง **Read** ของ bucket `tankplant`
+
+![รายการ API Tokens มี admin's Token grafana-read และ ignition-write พร้อมวันเวลาที่สร้าง](./influx-tokens.webp)
+
+เราลองยิงทดสอบสิทธิ์ด้วย curl ก่อนเอาไปใช้จริง ผลออกมาตรงตามที่ตั้งใจทุกช่อง
+
+| token | เขียนเข้า tankplant | อ่านจาก tankplant |
+|---|---|---|
+| ignition-write | **204** สำเร็จ | **404** ไม่เห็น bucket เลย |
+| grafana-read | **403** ไม่มีสิทธิ์ | **200** สำเร็จ |
+
+<Callout type="tip" title="ทำไมต้องแยกสองตัว">
+ถ้า Grafana ถูกเจาะ คนร้ายจะได้ token ที่**อ่านได้อย่างเดียว** ปลอมค่าในฐานข้อมูลไม่ได้
+และถ้าไฟล์ token ของ Ignition หลุด ก็**อ่านข้อมูลย้อนหลังไม่ได้** แค่เขียนเพิ่มได้ใน bucket เดียว
+ราคาของการแยกคือแค่สร้าง token เพิ่มอีกหนึ่งตัว
+</Callout>
+
+## ขั้นที่ 4 · ให้ Ignition ส่งค่าเข้า InfluxDB ทุก 2 วินาที
+
+InfluxDB รับข้อมูลผ่าน HTTP ด้วยรูปแบบที่เรียกว่า **line protocol** หนึ่งบรรทัดคือหนึ่งจุดข้อมูล
+
+```text
+tank,tank=TK-101 level=2.5,sp=2.5,valve=39.5,inflow=23.7,outflow=23.7
+^^^^ ^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+measurement  tag              field (ค่าที่เปลี่ยนตลอด)
+```
+
+- **measurement** `tank` เหมือนชื่อตาราง
+- **tag** `tank=TK-101` ใช้แยกว่าเป็นถังไหน และ Grafana ใช้จัดกลุ่มเส้นกราฟ
+- **field** คือค่าที่วัดได้ เราส่ง 5 ค่าต่อถัง
+- ไม่ใส่เวลา InfluxDB จะใช้เวลาที่ได้รับข้อมูลให้เอง
+
+เก็บ token `ignition-write` ไว้ในไฟล์บนเครื่อง Gateway ก่อน แทนที่จะเขียนลงในสคริปต์ตรง ๆ
+แล้วใน Designer ไปที่ **Scripting → Gateway Events → Timer** กด **+** ตั้งชื่อ `InfluxWriter` และ Delay **2,000 ms** แบบ **Fixed Delay**
+
+![หน้าต่าง Choose Timer Settings ช่อง Name เป็น InfluxWriter Delay 2,000 ms Enabled เป็น true Delay Type เป็น Fixed Delay และ Threading เป็น Shared](./ign-timer-settings.webp)
+
+ใส่สคริปต์นี้
+
+```python
+# Ignition Gateway Timer Script (every 2000 ms, fixed delay)
+# Reads the 3 tanks and writes one InfluxDB line per tank.
+URL = "http://localhost:8087/api/v2/write?org=tankplant&bucket=tankplant"
+TOKEN_FILE = r"E:\MyCake\tank-plant\grafana-influx\ignition-write.token"
+FIELDS = ["PV", "SP", "CV", "Inflow", "Outflow"]   # tag name in Ignition
+NAMES = ["level", "sp", "valve", "inflow", "outflow"]  # field name in InfluxDB
+
+log = system.util.getLogger("InfluxWriter")
+token = open(TOKEN_FILE).read().strip()
+
+paths = []
+for n in (1, 2, 3):
+    for f in FIELDS:
+        paths.append("[default]TankPlant/Tank%d/%s" % (n, f))
+values = system.tag.readBlocking(paths)
+
+lines = []
+for i, n in enumerate((1, 2, 3)):
+    v = values[i * 5:(i + 1) * 5]
+    if all([q.quality.isGood() for q in v]):
+        fields = ",".join(["%s=%s" % (NAMES[k], float(v[k].value)) for k in range(5)])
+        lines.append("tank,tank=TK-10%d %s" % (n, fields))
+
+if lines:
+    client = system.net.httpClient()
+    resp = client.post(URL, data="\n".join(lines),
+                       headers={"Authorization": "Token " + token,
+                                "Content-Type": "text/plain; charset=utf-8"})
+    if resp.statusCode != 204:
+        log.warn("InfluxDB write failed: %s %s" % (resp.statusCode, resp.text))
+```
+
+![หน้า Gateway Timer Scripts ใน Ignition Designer ด้านซ้ายมี InfluxWriter @2,000ms ด้านขวาเป็นสคริปต์ 30 บรรทัดที่อ่าน tag ด้วย system.tag.readBlocking สร้าง line protocol และส่งด้วย system.net.httpClient](./ign-timer-script.webp)
+
+จุดที่ตั้งใจไว้ในสคริปต์
+
+- **อ่านทั้ง 15 tag ในครั้งเดียว** ด้วย `readBlocking` แทนการอ่านทีละตัว ค่าทั้งชุดจึงมาจากจังหวะเดียวกัน
+- **ข้ามถังที่มี Quality ไม่ Good** ถ้า PLC หลุด จะไม่มีค่า 0 ปลอมเข้าไปในกราฟ แต่จะเป็นช่องว่างที่บอกตรง ๆ ว่าตอนนั้นไม่มีข้อมูล
+- **log เฉพาะตอนผิดพลาด** InfluxDB ตอบ 204 เมื่อสำเร็จ ถ้าไม่ใช่ 204 ให้ดูข้อความใน Gateway log
+
+กด OK แล้ว Save project สคริปต์จะเริ่มรันบน Gateway ทันที ไม่ต้องเปิด client ค้างไว้
+
+<Callout type="note" title="ทำไมใช้ Gateway Timer ไม่ใช้ Tag Change">
+Tag Change Script จะยิงทุกครั้งที่ค่าเปลี่ยน ระบบที่มีค่าแกว่งเล็ก ๆ ตลอดเวลาอาจยิงหลายสิบครั้งต่อวินาที
+Timer ที่รอบคงที่ทำให้รู้ปริมาณข้อมูลล่วงหน้า และกราฟมีจุดห่างเท่ากันทุกจุด
+</Callout>
+
+## ขั้นที่ 5 · เพิ่ม InfluxDB เป็น Data source ใน Grafana
+
+เปิด `http://localhost:3001` ไปที่ **Connections → Data sources → Add data source → InfluxDB** แล้วตั้งค่า
+
+| ช่อง | ค่า | เหตุผล |
+|---|---|---|
+| Query language | **Flux** | InfluxDB 2.x ใช้ Flux และใช้ token ได้ตรง ๆ |
+| URL | **`http://influxdb:8086`** | Grafana อยู่ใน container ต้องเรียกชื่อ service และพอร์ตภายใน |
+| Basic auth | **ปิด** | ใช้ token แทน |
+| Organization | `tankplant` | |
+| Token | token `grafana-read` | อ่านได้อย่างเดียว |
+| Default Bucket | `tankplant` | |
+
+![ส่วน InfluxDB Details ของ Data source TankPlant InfluxDB ช่อง Organization เป็น tankplant Token เป็นจุด Default Bucket เป็น tankplant Min time interval 10s Max series 1000 ด้านบนเป็นส่วน Auth ที่ปิด Basic auth ไว้](./grafana-ds-details.webp)
+
+<Callout type="tip" title="localhost ใน container ไม่ใช่เครื่องเรา">
+ถ้าใส่ URL เป็น `http://localhost:8087` แบบที่เราเปิดในเบราว์เซอร์ Grafana จะหาไม่เจอ
+เพราะ localhost ของ container Grafana คือตัว container เอง ไม่ใช่เครื่อง Windows
+ใน Docker Compose ให้ใช้**ชื่อ service** (`influxdb`) คู่กับ**พอร์ตภายใน** (`8086`)
+</Callout>
+
+กด **Save & test** ถ้าทุกอย่างถูกจะขึ้นกรอบสีเขียว **datasource is working. 1 buckets found**
+ตัวเลข 1 bucket ยืนยันว่า token `grafana-read` เห็นแค่ bucket `tankplant` ตามที่ตั้งสิทธิ์ไว้
+
+![กรอบสีเขียว datasource is working. 1 buckets found ด้านล่างส่วน InfluxDB Details ที่ช่อง Token ขึ้นว่า configured](./grafana-ds-success.webp)
+
+## ขั้นที่ 6 · สร้าง Dashboard ถังน้ำ 3 ใบ
+
+แทนที่จะลากทีละ panel เราเขียน Dashboard เป็น JSON แล้ว import ผ่าน **Dashboards → New → Import**
+ข้อดีคือเก็บเข้า git ได้ และสร้างซ้ำบนเครื่องอื่นได้ในคลิกเดียว
+
+![หน้า Import dashboard ของ Grafana ช่อง Import via dashboard JSON model มี JSON ที่ขึ้นต้นด้วย title TankPlant 3-Tank Level Control uid tankplant-3tank tags refresh 5s และ time now-30m](./grafana-import.webp)
+
+Dashboard มี 4 panel ทุก panel ใช้ Flux แบบเดียวกัน ต่างกันแค่ field ที่กรอง
+
+| Panel | ชนิด | Field | ใช้ดูอะไร |
+|---|---|---|---|
+| ระดับน้ำตอนนี้ | Gauge | level | ค่าล่าสุด พร้อมแถบสี HH/LL |
+| วาล์วเติมน้ำ | Stat + sparkline | valve | PID เปิดวาล์วกี่เปอร์เซ็นต์ |
+| ระดับน้ำเทียบ Setpoint | Time series | level, sp | ดู step response หลังเปลี่ยน SP |
+| น้ำเข้าเทียบน้ำออก | Time series | inflow, outflow | ดูสมดุลของถัง |
+
+ตัวอย่าง Flux ของ panel ระดับน้ำเทียบ Setpoint
+
+```text
+from(bucket: "tankplant")
+  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |> filter(fn: (r) => r._measurement == "tank" and (r._field == "level" or r._field == "sp"))
+  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)
+```
+
+- **`v.timeRangeStart` / `v.timeRangeStop`** คือช่วงเวลาที่ผู้ใช้เลือกบน Dashboard
+- **`aggregateWindow`** เฉลี่ยค่าให้เหลือจำนวนจุดพอดีกับความกว้างของกราฟ ดูย้อนหลัง 6 ชั่วโมงก็ไม่ต้องดึงทุกจุดที่ห่างกัน 2 วินาที
+- **`createEmpty: false`** ช่วงที่ไม่มีข้อมูลจะเป็นช่องว่าง ไม่ใช่เส้นที่ลากต่อกันแบบหลอกตา
+
+ใน JSON เรากำหนดหน่วยเป็นเมตร ช่วง 0 ถึง 5 m เส้น SP เป็นเส้นประ และให้แต่ละถังมีสีของตัวเอง ระดับกับ SP ของถังเดียวกันจึงจับคู่ได้ด้วยตา
+
+## ขั้นที่ 7 · ฝัง Grafana ลงหน้า Perspective
+
+สร้าง View ใหม่ชื่อ **Trends** ประกอบด้วยแถบหัวกับ component **Inline Frame** (`ia.display.iframe`)
+แล้วผูก `props.src` ด้วย expression
+
+```text
+concat({view.custom.grafanaUrl}, {view.custom.dashboard},
+       '?orgId=1&kiosk&theme=light&refresh=5s&from=now-', {view.custom.range}, '&to=now')
+```
+
+- **`kiosk`** ซ่อนเมนูและแถบนำทางของ Grafana ให้กลืนไปกับ SCADA
+- **`theme=light`** ใช้ธีมสว่างให้เข้ากับพื้นสีเทาของหน้า Perspective
+- ปุ่ม **15m / 30m / 1h / 6h** บนแถบหัวแค่เปลี่ยน `view.custom.range` URL จะเปลี่ยนตามเองผ่าน binding
+- เก็บ URL ของ Grafana ไว้ใน custom property ย้ายเครื่องเมื่อไหร่ก็แก้ที่เดียว
+
+ผูกหน้าเข้ากับ URL `/trends` ใน Page Configuration แล้วเปิดดู
+
+![หน้า Trends ใน Ignition Perspective แถบหัวสีเทาเข้มมีปุ่ม Overview ชื่อ Trends Grafana + InfluxDB และปุ่มช่วงเวลา 15m 30m 1h 6h โดย 30m เป็นสีฟ้า ด้านล่างคือ Grafana ธีมสว่าง เกจระดับน้ำ TK-101 3.20 m TK-102 2.57 m TK-103 2.67 m วาล์ว 84.6 0.0 และ 88.4 เปอร์เซ็นต์ กราฟระดับน้ำเทียบ Setpoint ที่เส้นลดลงเป็นศูนย์ชั่วครู่ราว 08:27 แล้วขึ้นกลับไปหา SP และช่วงท้ายมี step ใหม่ที่ทั้งสามถังกำลังวิ่งเข้าหา SP 3.50 2.20 และ 3.00 m](./perspective-trends.webp)
+
+กราฟนี้บอกเรื่องที่หน้า SCADA เดิมบอกไม่ได้ทันที
+
+- **ช่วงประมาณ 08:27** ระดับทั้ง 3 ถังตกลงเป็น 0 ชั่วครู่ นั่นคือตอนที่เราดาวน์โหลดโปรแกรมลง PLC ใหม่ ตัวจำลองถังเริ่มจากศูนย์ แล้ว PID พาขึ้นกลับไปหา SP
+- **ช่วงท้าย** เราเปลี่ยน SP เป็น 3.5, 2.2 และ 3.0 m จะเห็นถัง 2 ปิดวาล์วเหลือ 0% เพื่อปล่อยน้ำลง ส่วนถัง 1 และ 3 เปิดวาล์วเกือบเต็มเพื่อเติมขึ้น
+
+<Callout type="safety" title="ใครเปิดหน้า Trends ได้บ้าง">
+ในการทดลองนี้ iframe แสดง Dashboard ได้เพราะเบราว์เซอร์เดียวกัน login Grafana ไว้แล้ว
+Perspective (`localhost:8088`) กับ Grafana (`localhost:3001`) อยู่ host เดียวกัน คุกกี้ login ของ Grafana จึงถูกส่งไปกับ iframe ด้วย
+ถ้าจะให้ operator ทุกเครื่องเห็นโดยไม่ต้อง login Grafana มีทางเลือกคือเปิด **anonymous access แบบ Viewer** ใน Grafana
+แต่ต้องคิดก่อนว่าใครในเครือข่ายต่อถึงพอร์ต Grafana ได้บ้าง และควรวาง Grafana ไว้ในวง OT/DMZ ที่คุมได้ ไม่เปิดสู่เครือข่ายสำนักงานตรง ๆ
+</Callout>
+
+## กับดัก 4 ข้อที่เจอระหว่างทำ
+
+### กับดักที่ 1 · NameError ในสคริปต์ที่รันได้ใน Python ปกติ
+
+สคริปต์เวอร์ชันแรกของเราใช้ generator expression แบบที่เขียนใน Python 3 จนชิน
+
+```python
+if all(q.quality.isGood() for q in v):
+    fields = ",".join("%s=%s" % (NAMES[k], float(v[k].value)) for k in range(5))
+```
+
+หลัง Save ไม่มีข้อมูลเข้า InfluxDB เลย พอเปิด Gateway log เจอ
+
+```text
+Error executing global timer script: TankPlant_SCADA/InfluxWriter @2,000ms
+NameError: global name 'NAMES' is not defined
+```
+
+`NAMES` ประกาศไว้บรรทัดที่ 6 ชัด ๆ แต่ generator expression **มองไม่เห็นตัวแปรระดับบนของ Gateway Event Script**
+สคริปต์ประเภทนี้ไม่ได้รันเป็นโมดูลปกติ ตัวแปรที่ประกาศไว้จึงไม่ได้เป็น global ที่ generator expression ซึ่งเป็น scope ซ้อนจะมองเห็นได้
+
+วิธีแก้ที่ง่ายที่สุดคือ**เปลี่ยนเป็น list comprehension** ซึ่งใน Jython 2.7 รันใน scope เดียวกับโค้ดรอบ ๆ
+
+```python
+if all([q.quality.isGood() for q in v]):
+    fields = ",".join(["%s=%s" % (NAMES[k], float(v[k].value)) for k in range(5)])
+```
+
+<Callout type="tip" title="ทางที่ดีกว่าในงานจริง">
+ย้าย logic ไปไว้ใน **Project Library** เช่น `influx.writeTanks()` แล้วให้ Timer เรียกฟังก์ชันนั้นบรรทัดเดียว
+โค้ดใน Project Library เป็นโมดูลจริง ตัวแปรระดับโมดูลมองเห็นได้ตามปกติ และ reuse ได้จากหลายที่
+</Callout>
+
+### กับดักที่ 2 · ชื่อเส้นกราฟซ้ำกันจนแยกไม่ออก
+
+Dashboard เวอร์ชันแรกตั้งชื่อเส้นด้วย `${__field.labels.tank}` อย่างเดียว
+ผลคือ legend มี **TK-101 สองแถว, TK-102 สองแถว** แถวหนึ่งเป็นระดับน้ำ อีกแถวเป็น SP และสีก็สุ่มมาคนละชุด
+
+![Dashboard เวอร์ชันแรกของ Grafana ธีมมืด legend ของกราฟระดับน้ำเทียบ Setpoint มี TK-101 สองแถว TK-102 สองแถว และ TK-103 สองแถว แต่ละแถวสีต่างกันจนจับคู่ระดับน้ำกับ Setpoint ไม่ได้](./grafana-dashboard-v1.webp)
+
+ต้นเหตุคือ Flux ส่งระดับน้ำกับ SP มาเป็นคนละ series ที่มี tag `tank` เหมือนกัน ต่างกันแค่ field
+แก้ด้วยการเพิ่มชื่อ field เข้าไปในชื่อเส้น และกำหนดสีตามถังด้วย override
+
+```json
+"displayName": "${__field.labels.tank} ${__field.name}"
+```
+
+ได้ชื่อ **TK-101 level** กับ **TK-101 sp** สีเดียวกัน แต่ SP เป็นเส้นประ แบบในภาพขั้นที่ 7
+
+### กับดักที่ 3 · ตั้งรหัส Grafana ใหม่แล้วยังเข้าไม่ได้
+
+ระหว่างทำเราลืมรหัส admin ของ Grafana ปุ่ม Forgot password ก็ไม่ส่งอีเมล เพราะ Grafana ใน Docker ยังไม่ได้ตั้งค่า SMTP
+
+ทางออกคือรีเซ็ตจากใน container
+
+```powershell
+docker exec tank-grafana grafana cli --homepath /usr/share/grafana admin reset-admin-password "รหัสใหม่"
+```
+
+ครั้งแรกเราส่งรหัสผ่าน pipe ของ Windows PowerShell เข้า `--password-from-stdin` คำสั่งตอบว่า changed successfully แต่ login ไม่ผ่าน
+พอเปลี่ยนเป็นส่งรหัสเป็น argument ตรง ๆ ตามคำสั่งด้านบน login ได้ทันที
+เราสันนิษฐานว่า pipe ของ Windows PowerShell 5.1 แนบตัวขึ้นบรรทัดใหม่ต่อท้าย และตัวนั้นกลายเป็นส่วนหนึ่งของรหัส
+
+<Callout type="note" title="อีกสองเรื่องเล็กที่เจอระหว่างรีเซ็ต">
+ถ้ารันคำสั่งนี้จาก **Git Bash** จะได้ error `Could not find config defaults` เพราะ Git Bash แปลง `/usr/share/grafana` เป็น path ของ Windows ให้เอง
+แก้ด้วยการตั้ง `MSYS_NO_PATHCONV=1` นำหน้าคำสั่ง หรือรันจาก PowerShell แทน
+ส่วนถ้า Windows ไม่ยอมรันไฟล์ `.ps1` ให้สั่ง `powershell -ExecutionPolicy Bypass -File สคริปต์.ps1` ซึ่งข้ามข้อจำกัดเฉพาะครั้งนั้น ไม่เปลี่ยนค่าของเครื่อง
+</Callout>
+
+### กับดักที่ 4 · รีสตาร์ตเครื่องแล้วกราฟหายเป็นช่วง
+
+เช้าวันถัดมา Dashboard ว่างเปล่า ไล่ดูแล้วเจอสาเหตุซ้อนกัน 2 ชั้น
+
+1. **Docker Desktop ไม่ได้เปิดเองหลังรีสตาร์ต** InfluxDB และ Grafana จึงไม่รัน Gateway log ฟ้อง error ที่บรรทัด `client.post(...)` ทุกรอบ
+2. **PLCSIM Advanced หลังรีสตาร์ตเป็น PLC ว่าง** tag ใน Ignition เป็น `Bad_NotConnected` สคริปต์จึงข้ามทุกถังตามที่ตั้งใจไว้ ไม่มีค่า 0 ปลอมเข้าไป
+
+หลังเปิด Docker Desktop และดาวน์โหลดโปรแกรมลง PLC ใหม่ ข้อมูลไหลกลับมาเองโดยไม่ต้องแก้อะไรในสคริปต์หรือ Grafana
+ช่วงที่ระบบดับแสดงเป็น**ช่องว่างในกราฟ** ซึ่งตรงกับความจริง
+
+<Callout type="story" title="ช่องว่างในกราฟคือข้อมูลที่ดี">
+ถ้าสคริปต์เขียนค่า 0 ทุกครั้งที่อ่าน PLC ไม่ได้ กราฟจะบอกว่าถังแห้งทั้งคืน
+ช่องว่างบอกตรง ๆ ว่า "ช่วงนี้ไม่รู้" ซึ่งมีประโยชน์กว่ามากตอนสืบย้อนหลังว่าเกิดอะไรขึ้น
+</Callout>
+
+งานจริงควรตั้งให้ Docker Desktop **Start when you sign in** หรือใช้ Docker Engine แบบ service บนเซิร์ฟเวอร์
+และเพิ่มการแจ้งเตือนใน Grafana เมื่อไม่มีข้อมูลใหม่เกิน 1 นาที
+
+## สรุปจุดที่ต้องระวัง
+
+| อาการ | สาเหตุ | วิธีแก้ |
+|---|---|---|
+| Timer script ไม่ส่งข้อมูล, Gateway log ฟ้อง NameError | generator expression มองไม่เห็นตัวแปรของ Gateway Event Script | ใช้ list comprehension หรือย้ายโค้ดไป Project Library |
+| Legend มีชื่อถังซ้ำ สีจับคู่ไม่ได้ | หลาย field ใช้ tag เดียวกัน | `displayName` = tank + field และกำหนดสีด้วย override |
+| Grafana ต่อ InfluxDB ไม่ได้ | ใช้ localhost จากใน container | ใช้ชื่อ service `http://influxdb:8086` |
+| iframe ใน Perspective ว่าง | Grafana ห้าม embed | `GF_SECURITY_ALLOW_EMBEDDING=true` |
+| รีเซ็ตรหัส Grafana แล้ว login ไม่ได้ | ส่งรหัสผ่าน pipe ของ PowerShell 5.1 | ส่งรหัสเป็น argument |
+| กราฟว่างหลังรีสตาร์ตเครื่อง | Docker Desktop ไม่เปิดเอง และ PLCSIM เป็น PLC ว่าง | เปิด Docker ตอน sign in และดาวน์โหลดโปรแกรมใหม่ |
+
+<Quote en="A gap in the chart is the truth. A zero in the chart is a lie." kicker="// HISTORIAN DESIGN">
+ช่องว่างในกราฟคือ**ความจริง** ส่วนเลขศูนย์ที่เขียนลงไปตอนอ่านค่าไม่ได้คือ**เรื่องโกหก**
+</Quote>
+
+InfluxDB กับ Grafana ไม่ได้มาแทน SCADA ครับ มันเป็นหน้าจอที่สองที่ตอบคำถามว่า "เกิดอะไรขึ้นเมื่อกี้"
+และเมื่อฝังกลับเข้า Perspective ได้ operator ก็ไม่ต้องสลับโปรแกรมไปมา
+
+## แหล่งอ้างอิง
+
+- InfluxData Docs, InfluxDB 2.7: [Line protocol](https://docs.influxdata.com/influxdb/v2/reference/syntax/line-protocol/) และ [Write data with the InfluxDB API](https://docs.influxdata.com/influxdb/v2/write-data/developer-tools/api/)
+- InfluxData Docs, InfluxDB 2.7: [Create an API token](https://docs.influxdata.com/influxdb/v2/admin/tokens/create-token/)
+- Grafana Docs: [InfluxDB data source](https://grafana.com/docs/grafana/latest/datasources/influxdb/) และ [Configure security: allow_embedding](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#allow_embedding)
+- Inductive Automation, Ignition 8.1 User Manual: [Gateway Event Scripts](https://docs.inductiveautomation.com/docs/8.1/platform/scripting/scripting-in-ignition/gateway-event-scripts), [system.net.httpClient](https://docs.inductiveautomation.com/docs/8.1/appendix/scripting-functions/system-net/system-net-httpClient) และ [Inline Frame](https://docs.inductiveautomation.com/docs/8.1/appendix/components/perspective-components/perspective-display-palette/perspective-inline-frame)
