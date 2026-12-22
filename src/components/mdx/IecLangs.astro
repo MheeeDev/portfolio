@@ -1,0 +1,193 @@
+---
+// The same Start/Stop latch with an interlock written in the 5 IEC 61131-3 languages.
+// Readers press Start / Stop and toggle the interlock; every language shows the live state.
+// Used in the automation-pyramid article.
+const tabs = [
+  { id: 'ld', name: 'LD', full: 'Ladder Diagram', kind: 'กราฟิก', fit: 'Logic เปิด-ปิด อินเตอร์ล็อก งานที่ช่างไฟฟ้าต้องอ่านตามได้', vendors: 'Siemens: LAD · Rockwell: Ladder Diagram · CODESYS: LD' },
+  { id: 'fbd', name: 'FBD', full: 'Function Block Diagram', kind: 'กราฟิก', fit: 'ต่อบล็อกสัญญาณ Analog, PID, งาน Process ที่มองเป็นการไหลของสัญญาณ', vendors: 'Siemens: FBD · Rockwell: Function Block Diagram · CODESYS: FBD / CFC' },
+  { id: 'st', name: 'ST', full: 'Structured Text', kind: 'ข้อความ', fit: 'คำนวณ ลูป Array, String, Recipe และ Logic ที่ยาวจนวาดเป็นภาพไม่ไหว', vendors: 'Siemens: SCL · Rockwell: Structured Text · CODESYS: ST' },
+  { id: 'sfc', name: 'SFC', full: 'Sequential Function Chart', kind: 'กราฟิก (โครงลำดับขั้น)', fit: 'งานที่เดินเป็นขั้น ๆ เช่น Batch, CIP, ลำดับสตาร์ตเครื่อง', vendors: 'Siemens: GRAPH · Rockwell: Sequential Function Chart · CODESYS: SFC' },
+  { id: 'il', name: 'IL', full: 'Instruction List', kind: 'ข้อความ', fit: 'ฉบับที่ 3 (ปี 2013) ประกาศเลิกใช้แล้ว (deprecated) ไม่ควรใช้เริ่มโปรเจกต์ใหม่', vendors: 'Siemens: STL คล้ายกัน (S7-1500 ยังมี, S7-1200 ไม่มี) · Rockwell: ไม่มี · CODESYS: IL' },
+];
+// Ladder contacts: x, y, label, signal, normally-closed?
+const contacts = [
+  { x: 70, y: 50, label: 'Start_PB', sig: 'start', nc: false },
+  { x: 70, y: 110, label: 'Motor_Run', sig: 'run', nc: false },
+  { x: 200, y: 50, label: 'Stop_PB', sig: 'stop', nc: true },
+  { x: 310, y: 50, label: 'Interlock_OK', sig: 'ilk', nc: false },
+];
+---
+<figure class="iec" data-reveal>
+  <div class="io">
+    <button type="button" class="pb start" data-pb="start">▶ กด Start</button>
+    <button type="button" class="pb stop" data-pb="stop">■ กด Stop</button>
+    <label class="tg"><input type="checkbox" class="ilk" checked /> Interlock_OK</label>
+    <span class="vars" lang="en">
+      <span data-v="start">Start_PB</span><span data-v="stop">Stop_PB</span><span data-v="ilk">Interlock_OK</span><span data-v="run" class="out">Motor_Run</span>
+    </span>
+  </div>
+
+  <div class="tabs" role="tablist">
+    {tabs.map((t, i) => (
+      <button type="button" role="tab" data-tab={t.id} class:list={{ on: i === 0 }} aria-selected={i === 0 ? 'true' : 'false'}>
+        <b lang="en">{t.name}</b>{t.id === 'il' && <small>deprecated</small>}
+      </button>
+    ))}
+  </div>
+
+  <div class="views">
+    <div class="view on" data-view="ld">
+      <svg viewBox="0 0 560 150" lang="en" role="img" aria-label="Ladder Diagram ของวงจร Start/Stop">
+        <line x1="20" y1="15" x2="20" y2="140" class="rail" /><line x1="540" y1="15" x2="540" y2="140" class="rail" />
+        <path d="M20 50 H70 M100 50 H200 M230 50 H310 M340 50 H440 M470 50 H540 M40 50 V110 H70 M100 110 H140 V50" class="wire" />
+        {contacts.map((c) => (
+          <g class="el" data-sig={c.sig} data-nc={c.nc ? '1' : '0'}>
+            <line x1={c.x} y1={c.y - 13} x2={c.x} y2={c.y + 13} /><line x1={c.x + 30} y1={c.y - 13} x2={c.x + 30} y2={c.y + 13} />
+            {c.nc && <line x1={c.x + 4} y1={c.y + 11} x2={c.x + 26} y2={c.y - 11} />}
+            <text x={c.x + 15} y={c.y - 20} text-anchor="middle">{c.label}</text>
+          </g>
+        ))}
+        <g class="el coil" data-sig="run" data-nc="0">
+          <path d="M447 37 Q438 50 447 63 M463 37 Q472 50 463 63" />
+          <text x="455" y="30" text-anchor="middle">Motor_Run</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="view" data-view="fbd">
+      <svg viewBox="0 0 580 160" lang="en" role="img" aria-label="Function Block Diagram ของวงจร Start/Stop">
+        <text x="12" y="44" class="sig" data-sig="start">Start_PB</text><text x="12" y="84" class="sig" data-sig="run">Motor_Run</text>
+        <path d="M92 40 H150 M92 80 H150" class="wire" />
+        <rect x="150" y="22" width="80" height="76" rx="6" class="blk" /><text x="190" y="66" text-anchor="middle" class="bt">≥1</text>
+        <path d="M230 60 H360" class="wire w-or" />
+        <text x="240" y="119" class="sig" data-sig="stop">Stop_PB</text><text x="240" y="144" class="sig" data-sig="ilk">Interlock_OK</text>
+        <path d="M300 115 H351 M340 140 H360" class="wire" />
+        <circle cx="355" cy="115" r="4.5" class="neg" />
+        <rect x="360" y="40" width="80" height="112" rx="6" class="blk" /><text x="400" y="102" text-anchor="middle" class="bt">&amp;</text>
+        <path d="M440 96 H480" class="wire w-and" />
+        <text x="486" y="101" class="sig out" data-sig="run">Motor_Run</text>
+      </svg>
+    </div>
+
+    <div class="view" data-view="st">
+      <pre lang="en"><code><span class="cm">// Start/Stop latch with an interlock</span>
+<b data-sig="run">Motor_Run</b> := (<b data-sig="start">Start_PB</b> OR <b data-sig="run">Motor_Run</b>)
+             AND NOT <b data-sig="stop">Stop_PB</b>
+             AND <b data-sig="ilk">Interlock_OK</b>;</code></pre>
+    </div>
+
+    <div class="view" data-view="sfc">
+      <svg viewBox="0 0 560 230" lang="en" role="img" aria-label="Sequential Function Chart ของวงจร Start/Stop">
+        <path d="M230 52 V95 M230 153 V196 M230 196 H150 V20 H230" class="wire" />
+        <path d="M230 20 V12" class="wire" /><path d="M224 14 L230 22 L236 14" class="wire" />
+        <g class="step" data-step="idle"><rect x="180" y="22" width="100" height="30" rx="3" /><rect x="184" y="26" width="92" height="22" rx="2" class="inner" /><text x="230" y="42" text-anchor="middle">S0 · Idle</text></g>
+        <line x1="210" y1="95" x2="250" y2="95" class="tr" /><text x="262" y="100" class="tt">Start_PB AND Interlock_OK</text>
+        <g class="step" data-step="run"><rect x="180" y="123" width="100" height="30" rx="3" /><text x="230" y="143" text-anchor="middle">S1 · Running</text></g>
+        <path d="M280 138 H310" class="wire" />
+        <rect x="310" y="123" width="34" height="30" class="act" /><text x="327" y="143" text-anchor="middle" class="at">N</text>
+        <rect x="344" y="123" width="110" height="30" class="act" /><text x="399" y="143" text-anchor="middle" class="at">Motor_Run</text>
+        <line x1="210" y1="196" x2="250" y2="196" class="tr" /><text x="262" y="201" class="tt">Stop_PB OR NOT Interlock_OK</text>
+      </svg>
+    </div>
+
+    <div class="view" data-view="il">
+      <pre lang="en"><code>LD   <b data-sig="start">Start_PB</b>      <span class="cm">(* load *)</span>
+OR   <b data-sig="run">Motor_Run</b>     <span class="cm">(* hold itself *)</span>
+ANDN <b data-sig="stop">Stop_PB</b>       <span class="cm">(* and not stop *)</span>
+AND  <b data-sig="ilk">Interlock_OK</b>
+ST   <b data-sig="run">Motor_Run</b>     <span class="cm">(* store result *)</span></code></pre>
+    </div>
+  </div>
+
+  <dl class="info" data-tabs={JSON.stringify(tabs)}>
+    <dt>ภาษา</dt><dd class="i-full" lang="en"></dd>
+    <dt>ชนิด</dt><dd class="i-kind"></dd>
+    <dt>เหมาะกับ</dt><dd class="i-fit"></dd>
+    <dt>ชื่อในแต่ละค่าย</dt><dd class="i-vendors" lang="en"></dd>
+  </dl>
+  <figcaption>Logic เดียวกัน เขียนได้ 5 แบบ · ลองกด Start แล้วสลับแท็บดู ค่าที่เป็นจริงจะเป็นสีเขียวทุกภาษา</figcaption>
+</figure>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.iec').forEach((box) => {
+    const s = { start: false, stop: false, ilk: true, run: false };
+    const info = box.querySelector<HTMLElement>('.info')!;
+    const tabs = JSON.parse(info.dataset.tabs!);
+    const scan = () => {
+      s.run = (s.start || s.run) && !s.stop && s.ilk;
+      box.querySelectorAll<HTMLElement>('[data-sig]').forEach((el) => {
+        const v = s[el.dataset.sig as keyof typeof s];
+        el.classList.toggle('hot', el.dataset.nc === '1' ? !v : v);
+      });
+      box.querySelectorAll<HTMLElement>('[data-v]').forEach((el) => el.classList.toggle('hot', s[el.dataset.v as keyof typeof s]));
+      box.querySelector('.w-or')!.classList.toggle('hot', s.start || s.run);
+      box.querySelector('.w-and')!.classList.toggle('hot', s.run);
+      box.querySelector('[data-step="idle"]')!.classList.toggle('active', !s.run);
+      box.querySelector('[data-step="run"]')!.classList.toggle('active', s.run);
+    };
+    const press = (k: 'start' | 'stop', v: boolean) => { s[k] = v; scan(); };
+    box.querySelectorAll<HTMLButtonElement>('.pb').forEach((b) => {
+      const k = b.dataset.pb as 'start' | 'stop';
+      b.addEventListener('pointerdown', () => press(k, true));
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, () => { if (s[k]) setTimeout(() => press(k, false), 250); }));
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { press(k, true); setTimeout(() => press(k, false), 300); } });
+    });
+    box.querySelector<HTMLInputElement>('.ilk')!.addEventListener('change', (e) => { s.ilk = (e.target as HTMLInputElement).checked; scan(); });
+    const pick = (id: string) => {
+      box.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => { b.classList.toggle('on', b.dataset.tab === id); b.setAttribute('aria-selected', String(b.dataset.tab === id)); });
+      box.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => v.classList.toggle('on', v.dataset.view === id));
+      const t = tabs.find((x: { id: string }) => x.id === id);
+      info.querySelector('.i-full')!.textContent = `${t.name} · ${t.full}`;
+      for (const f of ['kind', 'fit', 'vendors']) info.querySelector(`.i-${f}`)!.textContent = t[f];
+    };
+    box.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => pick(b.dataset.tab!)));
+    pick('ld'); scan();
+  });
+</script>
+
+<style>
+  .iec { --on: #16a34a; margin: 2rem 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+  .io { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.9rem; }
+  .pb { font: inherit; font-size: 0.88rem; font-weight: 700; padding: 0.45rem 0.9rem; border: 0; border-radius: 10px; color: #fff; cursor: pointer; user-select: none; touch-action: none; }
+  .pb.start { background: #16a34a; } .pb.stop { background: #dc2626; }
+  .pb:active { transform: translateY(1px); filter: brightness(0.9); }
+  .tg { display: inline-flex; align-items: center; gap: 0.35rem; font: 600 0.85rem var(--mono); padding: 0.35rem 0.6rem; border: 1px solid var(--line); border-radius: 10px; }
+  .vars { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: auto; }
+  .vars span { font: 600 0.74rem var(--mono); padding: 0.25rem 0.5rem; border-radius: 7px; background: var(--chip); color: var(--muted); }
+  .vars span::after { content: ' = FALSE'; }
+  .vars span.hot { background: color-mix(in srgb, var(--on) 16%, var(--surface)); color: var(--on); }
+  .vars span.hot::after { content: ' = TRUE'; }
+  .tabs { display: flex; gap: 0.3rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .tabs button { font: inherit; padding: 0.45rem 0.9rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); cursor: pointer; display: inline-flex; align-items: baseline; gap: 0.3rem; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs small { font: 600 0.62rem var(--mono); color: #b45309; }
+  .views { padding: 1rem 0 0.4rem; }
+  .view { display: none; }
+  .view.on { display: block; }
+  .view svg { display: block; width: 100%; height: auto; max-height: 260px; }
+  .rail { stroke: var(--text); stroke-width: 4; }
+  .wire { fill: none; stroke: var(--muted); stroke-width: 2.2; }
+  .wire.hot { stroke: var(--on); }
+  .el line, .el path { stroke: var(--text); stroke-width: 2.6; fill: none; }
+  .el text, .sig { fill: var(--text); font: 600 13px var(--mono, monospace); }
+  .el.hot line, .el.hot path { stroke: var(--on); stroke-width: 3.4; }
+  .el.hot text, .sig.hot { fill: var(--on); }
+  .blk { fill: var(--chip); stroke: var(--text); stroke-width: 2; }
+  .bt { fill: var(--text); font: 800 20px var(--mono, monospace); }
+  .neg { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
+  .step rect { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
+  .step text { fill: var(--text); font: 700 13px var(--mono, monospace); }
+  .step.active rect { fill: color-mix(in srgb, var(--on) 18%, var(--surface)); stroke: var(--on); }
+  .step.active text { fill: var(--on); }
+  .tr { stroke: var(--text); stroke-width: 4; }
+  .tt, .at { fill: var(--muted); font: 600 12.5px var(--mono, monospace); }
+  .act { fill: var(--surface); stroke: var(--muted); stroke-width: 1.6; }
+  pre { margin: 0; padding: 1rem 1.1rem; border-radius: 12px; background: #0f1b33; color: #e2e8f0; font: 600 0.95rem/1.7 var(--mono); overflow-x: auto; }
+  pre b { font-weight: 700; color: #93c5fd; transition: color 0.2s; }
+  pre b.hot { color: #4ade80; }
+  .cm { color: #64748b; }
+  .info { display: grid; grid-template-columns: 8.5rem 1fr; gap: 0.3rem 0.8rem; margin: 0.8rem 0 0; padding: 0.8rem 1rem; border-radius: 12px; background: var(--chip); font-size: 0.9rem; }
+  .info dt { color: var(--muted); } .info dd { margin: 0; }
+  figcaption { text-align: center; font-size: 0.84rem; color: var(--muted); margin-top: 0.9rem; }
+  @media (max-width: 640px) { .vars { margin-left: 0; } .info { grid-template-columns: 1fr; } }
+</style>

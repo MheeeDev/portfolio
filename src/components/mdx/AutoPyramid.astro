@@ -1,0 +1,182 @@
+---
+// The automation pyramid drawn as a 3D pyramid (front + right face), one slice per level.
+// Readers click a level to read what lives there, or press "trace" to follow one tank level
+// from the transmitter all the way up to ERP. Used in the automation-pyramid article.
+const levels = [
+  {
+    id: 'L4', short: 'ERP', name: 'Enterprise · วางแผนธุรกิจ', color: '#7c3aed',
+    systems: 'ERP เช่น SAP, Oracle, Odoo · ระบบบัญชี จัดซื้อ ขาย',
+    time: 'เดือน · สัปดาห์ · วัน',
+    asks: 'เดือนหน้าต้องผลิตเท่าไร ต้นทุนต่อหน่วยเท่าไร วัตถุดิบพอไหม',
+    who: 'ผู้บริหาร · Planning · บัญชี · จัดซื้อ',
+    trace: 'ต้นทุนวัตถุดิบของเดือนนี้ถูกคำนวณ และระบบเปิดใบสั่งซื้อรอบถัดไปให้อัตโนมัติ',
+  },
+  {
+    id: 'L3', short: 'MES', name: 'Manufacturing Operations · บริหารการผลิต', color: '#0d9488',
+    systems: 'MES · Historian · ระบบคุณภาพ (QMS) · ระบบซ่อมบำรุง (CMMS)',
+    time: 'วัน · กะ · ชั่วโมง · นาที',
+    asks: 'Batch นี้ใช้วัตถุดิบเท่าไร OEE ของกะนี้เป็นเท่าไร ใครอนุมัติ',
+    who: 'หัวหน้ากะ · Production · QA · Maintenance',
+    trace: 'Batch B-1024 ใช้น้ำไป 1,250 ลิตร บันทึกลง Historian และปิด Batch ส่งยอดขึ้น ERP',
+  },
+  {
+    id: 'L2', short: 'SCADA', name: 'Supervisory · เฝ้าดูและสั่งการ', color: '#0891b2',
+    systems: 'SCADA · HMI · Alarm server · Trend',
+    time: 'นาที · วินาที',
+    asks: 'ตอนนี้เครื่องไหนเดิน ค่าไหนผิดปกติ ต้องกดอะไร',
+    who: 'Operator · วิศวกร Automation',
+    trace: 'หน้าจอแสดงกราฟระดับ 62.4 % และถ้าเกิน 90 % จะขึ้น Alarm ให้ Operator เห็นทันที',
+  },
+  {
+    id: 'L1', short: 'PLC / PAC', name: 'Control · ควบคุมอัตโนมัติ', color: '#1d4ed8',
+    systems: 'PLC · PAC · DCS controller · Safety PLC · Drive',
+    time: 'มิลลิวินาที (ทุกรอบ Scan)',
+    asks: 'ถ้าระดับต่ำกว่า Setpoint ต้องเปิดวาล์วกี่เปอร์เซ็นต์ เงื่อนไขครบให้เดินไหม',
+    who: 'วิศวกร PLC · ช่าง Instrument',
+    trace: 'PLC แปลง 14.0 mA เป็น Tank1_Level = 62.4 % แล้วให้ PID ปรับวาล์วทุกรอบ Scan',
+  },
+  {
+    id: 'L0', short: 'Sensor · Actuator', name: 'Field · ของจริงหน้างาน', color: '#e8590c',
+    systems: 'Sensor · Transmitter · วาล์ว · มอเตอร์ · ปั๊ม · Remote I/O',
+    time: 'ต่อเนื่อง · มิลลิวินาที',
+    asks: 'ตอนนี้ระดับน้ำจริงเท่าไร วาล์วเปิดอยู่จริงหรือเปล่า',
+    who: 'ช่างไฟฟ้า · ช่าง Instrument · Maintenance',
+    trace: 'Level transmitter วัดน้ำได้ 62.4 % แล้วส่งเป็นกระแส 14.0 mA ตามสาย 4–20 mA',
+  },
+];
+
+// Pyramid geometry: 3 base corners and the apex; each slice is cut at fractions t of the height.
+const FL = [150, 440], FR = [500, 440], BR = [610, 385], A = [392, 30];
+const at = (p: number[], t: number) => [p[0] + (A[0] - p[0]) * t, p[1] + (A[1] - p[1]) * t];
+const pts = (...ps: number[][]) => ps.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
+const cuts = [0, 0.2, 0.4, 0.6, 0.8, 1];
+const gap = 0.012;
+const slices = levels.map((lv, k) => {
+  const i = levels.length - 1 - k; // i = 0 is the bottom slice
+  const t0 = cuts[i] + (i ? gap : 0), t1 = cuts[i + 1] - (i < 4 ? gap : 0);
+  const front = pts(at(FL, t0), at(FR, t0), at(FR, t1), at(FL, t1));
+  const side = pts(at(FR, t0), at(BR, t0), at(BR, t1), at(FR, t1));
+  const top = i < 4 ? pts(at(FL, t1), at(FR, t1), at(BR, t1)) : '';
+  const yMid = (at(FL, t0)[1] + at(FL, t1)[1]) / 2;
+  const xMid = (at(FL, t0)[0] + at(FR, t0)[0]) / 2 + (i === 4 ? 0 : 0);
+  return { ...lv, front, side, top, yMid: i === 4 ? at(FL, t0)[1] - 16 : yMid, xMid, i };
+});
+---
+<figure class="apyr" data-reveal>
+  <div class="stage">
+    <svg viewBox="0 0 640 470" role="img" aria-label="พีระมิด Automation 5 ชั้น จาก Field ถึง ERP">
+      <defs>
+        <linearGradient id="apyr-shine" x1="0" x2="1">
+          <stop offset="0" stop-color="#fff" stop-opacity="0.22" />
+          <stop offset="1" stop-color="#fff" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="385" cy="448" rx="250" ry="16" class="shadow" />
+      {slices.map((s) => (
+        <g class="slice" data-k={levels.findIndex((l) => l.id === s.id)} tabindex="0" role="button" aria-label={`${s.id} ${s.short}`} style={`--c:${s.color}`}>
+          <polygon points={s.side} class="side" />
+          {s.top && <polygon points={s.top} class="top" />}
+          <polygon points={s.front} class="front" />
+          <polygon points={s.front} fill="url(#apyr-shine)" class="shine" />
+          <text x={s.xMid} y={s.yMid + 5} text-anchor="middle" class="lbl" lang="en">{s.short}</text>
+          <text x="8" y={s.yMid - 3} class="lid" lang="en">{s.id}</text>
+          <text x="8" y={s.yMid + 15} class="lname" lang="en">{s.name.split(' · ')[0]}</text>
+        </g>
+      ))}
+      <g class="arrows" lang="en">
+        <text x="636" y="40" text-anchor="end" class="ax">▲ ข้อมูลไหลขึ้น</text>
+        <text x="636" y="58" text-anchor="end" class="ax2">ช้าลง · สรุปมากขึ้น · ใกล้เงิน</text>
+        <text x="636" y="100" text-anchor="end" class="ax">▼ คำสั่งไหลลง</text>
+        <text x="636" y="118" text-anchor="end" class="ax2">เร็วขึ้น · ละเอียดขึ้น · ใกล้ของจริง</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="ctl">
+    <button type="button" class="trace">▶ ไล่ค่า 1 ค่า จาก Sensor ขึ้นไปถึง ERP</button>
+    <span class="hint">หรือคลิกชั้นไหนก็ได้</span>
+  </div>
+
+  <div class="panel" data-levels={JSON.stringify(levels)} aria-live="polite">
+    <p class="ph"><span class="pid"></span><span class="pname"></span></p>
+    <dl>
+      <dt>ระบบที่อยู่ชั้นนี้</dt><dd class="f-systems"></dd>
+      <dt>จังหวะเวลา</dt><dd class="f-time"></dd>
+      <dt>คำถามที่ชั้นนี้ตอบ</dt><dd class="f-asks"></dd>
+      <dt>คนที่ใช้</dt><dd class="f-who"></dd>
+    </dl>
+    <p class="tr"><span class="tk">ค่า "ระดับน้ำถัง 1" ที่ชั้นนี้</span><span class="f-trace"></span></p>
+  </div>
+  <figcaption>ภาพวาดประกอบโดย iamautomationeng · เลข L0–L4 ใช้ตามลำดับชั้นของ ISA-95 ที่นิยมจับคู่กับพีระมิด</figcaption>
+</figure>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.apyr').forEach((box) => {
+    const panel = box.querySelector<HTMLElement>('.panel')!;
+    const levels = JSON.parse(panel.dataset.levels!);
+    const slices = [...box.querySelectorAll<SVGGElement>('.slice')];
+    const btn = box.querySelector<HTMLButtonElement>('.trace')!;
+    let timer: number | undefined;
+    const show = (k: number) => {
+      const l = levels[k];
+      slices.forEach((s) => s.classList.toggle('on', Number(s.dataset.k) === k));
+      panel.style.setProperty('--c', l.color);
+      panel.querySelector('.pid')!.textContent = l.id;
+      panel.querySelector('.pname')!.textContent = `${l.short} · ${l.name}`;
+      for (const f of ['systems', 'time', 'asks', 'who', 'trace']) panel.querySelector(`.f-${f}`)!.textContent = l[f];
+    };
+    const stop = () => { if (timer) clearInterval(timer); timer = undefined; btn.textContent = '▶ ไล่ค่า 1 ค่า จาก Sensor ขึ้นไปถึง ERP'; box.classList.remove('playing'); };
+    slices.forEach((s) => {
+      const go = () => { stop(); show(Number(s.dataset.k)); };
+      s.addEventListener('click', go);
+      s.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    });
+    btn.addEventListener('click', () => {
+      if (timer) return stop();
+      let k = levels.length - 1;
+      show(k); box.classList.add('playing'); btn.textContent = '■ หยุด';
+      timer = window.setInterval(() => { k -= 1; if (k < 0) return stop(); show(k); }, 2600);
+    });
+    show(levels.length - 1);
+  });
+</script>
+
+<style>
+  .apyr { margin: 2rem 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: 20px; background: radial-gradient(36rem 18rem at 60% 0%, var(--accent-soft), var(--surface) 70%); }
+  .stage svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .shadow { fill: rgb(15 23 42 / 0.10); }
+  .slice { cursor: pointer; outline: none; transition: transform 0.3s; }
+  .slice .front { fill: var(--c); }
+  .slice .side { fill: color-mix(in srgb, var(--c) 70%, #000); }
+  .slice .top { fill: color-mix(in srgb, var(--c) 55%, #fff); }
+  .slice .shine { pointer-events: none; }
+  .slice:hover, .slice:focus-visible { transform: translateY(-4px); }
+  .slice.on { transform: translateY(-8px); filter: drop-shadow(0 10px 14px rgb(15 23 42 / 0.28)); }
+  .apyr .slice:not(.on) { opacity: 0.88; }
+  .lbl { fill: #fff; font: 700 15px var(--mono, monospace); pointer-events: none; }
+  .lid { fill: var(--c); font: 800 14px var(--mono, monospace); }
+  .lname { fill: var(--muted); font: 600 12px Inter, sans-serif; }
+  .slice.on .lid { font-size: 16px; }
+  .ax { fill: var(--text); font: 700 14px 'IBM Plex Sans Thai', sans-serif; }
+  .ax2 { fill: var(--muted); font: 600 12px 'IBM Plex Sans Thai', sans-serif; }
+  .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; margin: 0.4rem 0 0.9rem; }
+  .trace { font: inherit; font-size: 0.9rem; font-weight: 600; padding: 0.45rem 0.95rem; border: 0; border-radius: 999px; background: var(--text); color: var(--surface); cursor: pointer; }
+  .hint { font-size: 0.85rem; color: var(--muted); }
+  .panel { --c: var(--accent); padding: 1rem 1.1rem; border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 14px; background: var(--surface); transition: border-color 0.3s; }
+  .ph { margin: 0 0 0.6rem; display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+  .pid { font: 800 1.3rem var(--mono); color: var(--c); }
+  .pname { font-weight: 700; }
+  dl { display: grid; grid-template-columns: 9.5rem 1fr; gap: 0.35rem 0.8rem; margin: 0; font-size: 0.92rem; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .tr { margin: 0.8rem 0 0; padding: 0.65rem 0.85rem; border-radius: 10px; background: color-mix(in srgb, var(--c) 10%, var(--surface)); font-size: 0.93rem; line-height: 1.6; }
+  .tk { display: block; font: 700 0.72rem var(--mono); letter-spacing: 0.06em; color: var(--c); }
+  .playing .tr { animation: apyr-pop 0.5s; }
+  @keyframes apyr-pop { from { transform: translateY(6px); opacity: 0.3; } }
+  figcaption { text-align: center; font-size: 0.84rem; color: var(--muted); margin-top: 0.9rem; }
+  @media (max-width: 640px) {
+    dl { grid-template-columns: 1fr; }
+    dt { margin-top: 0.3rem; }
+    .lname, .ax2 { display: none; }
+  }
+</style>
