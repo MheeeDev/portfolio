@@ -3,6 +3,7 @@ import { Image } from 'astro:assets';
 import { render } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import YouTube from '../../components/YouTube.astro';
+import YouTubeShort from '../../components/YouTubeShort.astro';
 import Callout from '../../components/mdx/Callout.astro';
 import Checklist from '../../components/mdx/Checklist.astro';
 import SkillLoop from '../../components/mdx/SkillLoop.astro';
@@ -104,6 +105,16 @@ const jsonLd = {
       <figure class="media cover"><Image src={d.cover} alt={d.coverAlt ?? ''} width={1600} /></figure>
     )}
 
+    {((d.clips?.length ?? 0) > 0 || (d.shorts?.length ?? 0) > 0) && (
+      <section class="clips no-print" lang="th" aria-label="คลิปประกอบบทความ">
+        <p class="clips-title"><span lang="en">▶ VIDEO</span> ดูคลิปประกอบบทความนี้</p>
+        <div class="clips-row">
+          {(d.clips ?? []).map((id) => <div class="long"><YouTube id={id} title={d.title} /></div>)}
+          {(d.shorts ?? []).map((id) => <YouTubeShort id={id} title={d.title} />)}
+        </div>
+      </section>
+    )}
+
     <div class="layout">
       <article class="prose">
         <Content components={components} />
@@ -176,6 +187,13 @@ const jsonLd = {
   .ini.big { width: 64px; height: 64px; }
 
   .media { margin: 0 0 3rem; }
+  .clips { max-width: 1100px; margin: -1.5rem auto 3rem; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+  .clips-title { margin: 0 0 0.9rem; font-weight: 700; }
+  .clips-title span { font-family: var(--mono); font-size: 0.75rem; color: #ff0033; margin-right: 0.4rem; }
+  .clips-row { display: flex; flex-wrap: wrap; gap: 1.2rem; align-items: flex-start; }
+  .clips-row .long { flex: 1 1 420px; max-width: 640px; }
+  .clips-row .long :global(.yt) { margin: 0; }
+  .clips-row :global(.short) { flex: 0 0 200px; }
   .cover { border-radius: 22px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
   .cover :global(img) { width: 100%; }
 

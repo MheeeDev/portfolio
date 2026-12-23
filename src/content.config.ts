@@ -45,6 +45,10 @@ const posts = defineCollection({
       lang: z.enum(['th', 'en']).default('th'),
       // Main clip shown at the top of the article and listed on /videos/. The 11-character ID from the YouTube URL.
       youtube: z.string().regex(/^[\w-]{11}$/, 'Use the 11-character video ID, e.g. dQw4w9WgXcQ').optional(),
+      // More clips about this article, shown under the cover and on /videos/. The main `youtube` clip is not repeated here.
+      clips: z.array(z.string().regex(/^[\w-]{11}$/)).default([]),
+      // YouTube Shorts (vertical) about this article.
+      shorts: z.array(z.string().regex(/^[\w-]{11}$/)).default([]),
       cover: image().optional(),
       coverAlt: z.string().min(5).optional(),
       // true = always listed first on the blog and the home page, whatever its date
@@ -54,4 +58,46 @@ const posts = defineCollection({
     }),
 });
 
-export const collections = { projects, posts };
+// Learn: step-by-step courses, kept apart from the blog.
+// src/content/learn/<course>/index.md describes the course and its planned modules and lessons;
+// src/content/learn/<course>/lessons/<slug>/index.mdx is one published lesson.
+const courses = defineCollection({
+  loader: glob({ pattern: '*/index.md', base: './src/content/learn' }),
+  schema: z.object({
+    title: z.string().min(3),
+    subtitle: z.string().optional(),
+    summary: z.string().min(20).max(400),
+    order: z.number().default(99),
+    level: z.string().optional(),
+    tools: z.array(z.string()).default([]),
+    modules: z.array(z.object({
+      n: z.number(),
+      title: z.string(),
+      lessons: z.array(z.object({ no: z.string(), title: z.string() })).default([]),
+    })),
+    draft: z.boolean().default(false),
+  }),
+});
+
+const lessons = defineCollection({
+  loader: glob({ pattern: '*/lessons/*/index.{md,mdx}', base: './src/content/learn' }),
+  schema: ({ image }) =>
+    z.object({
+      title: z.string().min(5),
+      summary: z.string().min(20).max(300),
+      date: z.coerce.date(),
+      // Lesson number as shown in the course outline, e.g. '1.1'. Must match a lesson `no` in the course index.
+      lesson: z.string().regex(/^\d+\.\d+$/, "Use '<module>.<n>', e.g. '1.1'"),
+      module: z.number(),
+      // true = free to read; false = part of the paid course (not built yet)
+      free: z.boolean().default(true),
+      tags: z.array(z.string()).default([]),
+      lang: z.enum(['th', 'en']).default('th'),
+      youtube: z.string().regex(/^[\w-]{11}$/).optional(),
+      cover: image().optional(),
+      coverAlt: z.string().min(5).optional(),
+      draft: z.boolean().default(false),
+    }),
+});
+
+export const collections = { projects, posts, courses, lessons };

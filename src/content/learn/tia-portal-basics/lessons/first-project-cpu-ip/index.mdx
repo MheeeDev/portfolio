@@ -1,0 +1,200 @@
+---
+title: สร้างโปรเจกต์ เลือก CPU และตั้ง IP ใน TIA Portal V20
+summary: เปิดโปรเจกต์แรกใน TIA Portal V20 ตั้งแต่ Create new project เลือก CPU S7-1500 ผ่านหน้าตั้งค่าความปลอดภัยของ PLC ตั้ง IP ให้ PROFINET แล้ว compile ให้ผ่าน ด้วยภาพแคปจริงทุกขั้น
+date: 2026-12-23
+lesson: '1.1'
+module: 1
+free: true
+tags: [TIA Portal V20, S7-1500, PROFINET, IP Address]
+cover: ./cover.webp
+coverAlt: ภาพปกคอร์ส TIA Portal บทที่ 1.1 โมดูล 1 โปรเจกต์แรก หัวข้อ สร้างโปรเจกต์ เลือก CPU ตั้ง IP มีภาพจริงของหน้า Add new device ใน TIA Portal V20 ที่เลือก CPU 1511-1 PN พร้อมเลขขั้น 1 ถึง 5 ป้าย 0 errors และตัวละคร iamautomationeng สวมหมวกนิรภัยสีขาวกับเสื้อกั๊กสะท้อนแสงกำลังชี้ไปที่หน้าจอ
+draft: false
+---
+
+import Callout from '../../../../../components/mdx/Callout.astro';
+import Checklist from '../../../../../components/mdx/Checklist.astro';
+import Quote from '../../../../../components/mdx/Quote.astro';
+
+เปิด TIA Portal ครั้งแรก หลายคนจะเจอคำถามเดียวกันครับ **"แล้วต้องกดอะไรก่อน"**
+ปุ่มเยอะ หน้าต่างเยอะ และพอเลือก CPU เสร็จก็มีหน้าต่างตั้งรหัสผ่านเด้งขึ้นมาอีก
+
+บทนี้เป็นบทแรกของคอร์ส **TIA Portal เบื้องต้น** ครับ
+เราจะพาทำตั้งแต่หน้าแรกจนได้โปรเจกต์ที่มี CPU หนึ่งตัว ตั้ง IP แล้ว และ compile ผ่าน
+ทุกภาพเป็นภาพแคปจริงจากเครื่องเรา กรอบสีส้มกับเลขในวงกลมคือจุดที่ต้องคลิกหรือกรอกตามลำดับ
+
+<Quote en="Your first project is just four things: a name, a CPU, an IP, and a clean compile." kicker="// TIA PORTAL V20 · EP.1">
+โปรเจกต์แรกมีแค่ 4 อย่าง **ชื่อ, CPU, IP และ compile ให้ผ่าน**
+</Quote>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมเครื่องก่อนเริ่ม" items={[
+  'TIA Portal V20 (STEP 7 Professional หรือ Basic) บทนี้ใช้ V20',
+  'ยังไม่ต้องมี PLC จริงหรือสายแลน ทุกขั้นในตอนนี้ทำแบบออฟไลน์ได้ทั้งหมด',
+  'เลือกโฟลเดอร์เก็บโปรเจกต์ที่ไม่ได้ซิงก์ขึ้นคลาวด์ จะได้ไม่มีไฟล์ชนกันตอนโปรแกรมกำลังบันทึก',
+]} />
+
+ค่าที่เราใช้ในบทนี้
+
+| รายการ | ค่า |
+|---|---|
+| ชื่อโปรเจกต์ | Lab_Motor01 |
+| ชื่ออุปกรณ์ | PLC_Motor |
+| CPU | CPU 1511-1 PN · 6ES7 511-1AK02-0AB0 · Firmware V2.9 |
+| IP | 192.168.0.10 / 255.255.255.0 |
+
+เราเลือก S7-1500 เพราะบทถัดไปจะเอาโปรเจกต์นี้ไปเขียน Ladder แล้วรันบน PLCSIM Advanced ต่อ
+ถ้าคุณมี S7-1200 อยู่ในมือ ทำตามขั้นเดียวกันได้ครับ แค่เลือก CPU คนละตระกูล
+
+## ขั้นที่ 1 · Create new project
+
+เปิด TIA Portal จะเข้ามาที่หน้า **Portal view** (หน้าตาแบบเมนูใหญ่ด้านซ้าย)
+
+1. คลิก **Create new project**
+2. กรอก **Project name**, เลือก **Path** ที่จะเก็บ, ใส่ชื่อใน **Author** และเขียน **Comment** สั้น ๆ ว่าโปรเจกต์นี้คืออะไร
+3. กด **Create**
+
+![หน้า Create new project ใน TIA Portal V20 กรอก Project name เป็น Lab_Motor01 Path เป็น E:\TIA-Lab Author และ Comment แล้วกด Create](./create-new-project.webp)
+
+<Callout type="tip" title="ช่อง Path ใช้ปุ่ม ... ดีกว่าพิมพ์เอง">
+ตอนเราทำจริง พิมพ์ path ลงช่องตรง ๆ แล้วกด Create ไม่เกิดอะไรขึ้นเลยหลายรอบ
+พอเปลี่ยนมากดปุ่ม **...** ท้ายช่องแล้วเลือกโฟลเดอร์ จากนั้นกด Enter ในช่องชื่อโปรเจกต์ ก็สร้างได้ทันที
+ถ้าเจออาการเดียวกัน ลองวิธีนี้ก่อนครับ
+</Callout>
+
+ช่อง Author จะใส่ชื่อผู้ใช้ Windows ให้อัตโนมัติ ถ้าโปรเจกต์ต้องส่งต่อให้ลูกค้าหรือทีมอื่น แนะนำให้เปลี่ยนเป็นชื่อทีมหรือชื่อบริษัทของคุณเอง
+
+## ขั้นที่ 2 · First steps → Configure a device
+
+พอสร้างเสร็จ TIA Portal จะขึ้นหน้า **First steps** บอกว่าโปรเจกต์เปิดสำเร็จ
+คลิก **Configure a device** เพื่อเพิ่ม PLC ตัวแรก
+
+![หน้า First steps หลังสร้างโปรเจกต์ Lab_Motor01 สำเร็จ ชี้ที่ Devices & networks Configure a device](./first-steps.webp)
+
+## ขั้นที่ 3 · Add new device เลือก CPU
+
+ในหน้า **Add new device**
+
+1. เลือกหมวด **Controllers** (ค่าเริ่มต้นบางเครื่องจะเปิดที่ HMI ให้กดเปลี่ยนก่อน)
+2. ตั้ง **Device name** เราใช้ PLC_Motor
+3. ไล่เปิด SIMATIC S7-1500 → CPU → CPU 1511-1 PN แล้วคลิกรหัสสินค้า **6ES7 511-1AK02-0AB0**
+4. เช็กช่อง **Version** ว่าเป็นเฟิร์มแวร์ที่ต้องการ เราใช้ **V2.9**
+5. กด **Add** (ปล่อยติ๊ก Open device view ไว้)
+
+![หน้า Add new device เลือก Controllers ตั้งชื่อ PLC_Motor เลือก CPU 1511-1 PN รหัส 6ES7 511-1AK02-0AB0 Version V2.9 แล้วกด Add](./add-new-device-cpu.webp)
+
+<Callout type="note" title="รหัสสินค้ากับเฟิร์มแวร์ต้องตรงกับของจริง">
+ถ้ามี PLC จริงอยู่แล้ว ให้ดูรหัสสินค้า (Article no.) กับเวอร์ชันเฟิร์มแวร์จากป้ายข้าง CPU หรือจากหน้าจอของ CPU แล้วเลือกให้ตรง
+ถ้าเลือกเฟิร์มแวร์ใหม่กว่าตัวจริง ตอน download จะไม่ผ่าน
+ถ้าจะใช้ PLC จำลอง ให้เลือกเวอร์ชันที่ PLCSIM รุ่นที่คุณมีรองรับ
+</Callout>
+
+## ขั้นที่ 4 · หน้าตั้งค่าความปลอดภัยของ PLC
+
+กด Add แล้ว จะมีหน้าต่าง **PLC security settings** ขึ้นมาก่อน ต้องตอบให้ครบ 4 หน้าครับ
+หน้านี้มือใหม่มักกด Finish ผ่าน ๆ ไป แต่จริง ๆ แล้วทุกค่าในนี้มีผลตอนใช้งานจริง
+
+### 4.1 Protection of confidential PLC data
+
+ใช้ป้องกันข้อมูลลับในการตั้งค่า เช่น ใบรับรอง (certificate) ของ OPC UA ถ้าเปิดไว้ต้องตั้งรหัสผ่าน
+และถ้าวันหนึ่งต้องเปลี่ยน CPU ใหม่ ก็ต้องใส่รหัสผ่านนี้ให้ CPU ตัวใหม่ด้วย
+
+ในแล็บนี้เรา**ไม่ติ๊ก**ช่องนี้
+
+![หน้า Protection of confidential PLC data ชี้ที่ช่อง Protects the PLC configuration data และปุ่ม Setup สำหรับตั้งรหัสผ่าน](./security-1-confidential.webp)
+
+### 4.2 Mode for PG/PC and HMI communication
+
+เลือกว่าจะให้คุยกับคอมและ HMI แบบไหน ค่าเริ่มต้นคือ **Only allow secure PG/PC and HMI communication**
+ถ้าปล่อยไว้ TIA Portal และ HMI ที่เก่ากว่า V17 จะต่อไม่ได้
+
+เราใช้ V20 ทั้งหมด จึงปล่อยเป็นค่าเริ่มต้น
+
+![หน้า Mode for PG/PC and HMI communication ติ๊ก Only allow secure PG/PC and HMI communication ไว้](./security-2-pgpc-mode.webp)
+
+### 4.3 PLC access protection
+
+ค่าเริ่มต้นคือ **No access (complete protection)** ซึ่งต้องตั้งรหัสผ่านสำหรับ Full access ก่อนจะไปต่อได้
+
+![หน้า PLC access protection ค่าเริ่มต้นเป็น No access complete protection และช่อง Password for full access เป็นสีแดง](./security-3-access-default.webp)
+
+มีให้เลือก 4 ระดับ
+
+| ระดับ | ไม่มีรหัสผ่านทำอะไรได้ |
+|---|---|
+| Full access (no protection) | ทำได้ทุกอย่าง ไม่ต้องใช้รหัสผ่าน |
+| Read access | อ่านค่าคอนฟิกได้ สั่ง RUN/STOP และตั้งเวลาได้ แต่แก้โปรแกรมไม่ได้ |
+| HMI access | ให้ HMI อ่านเขียน tag และดู diagnostics ได้เท่านั้น |
+| No access (complete protection) | ทำอะไรไม่ได้เลย ถ้าไม่มีรหัสผ่าน |
+
+ในแล็บนี้เราเลือก **Full access (no protection)** เพราะเป็น PLC จำลองที่ไม่ได้ต่อกับเครื่องจริง
+
+![หน้า PLC access protection เปลี่ยน Access level without password เป็น Full access no protection](./security-4-full-access.webp)
+
+<Callout type="safety" title="หน้างานจริงอย่าปล่อย Full access">
+PLC ที่ต่ออยู่ในวงแลนของโรงงาน ถ้าเป็น Full access แปลว่าใครที่มี TIA Portal และต่อสายถึงก็ download ทับ หรือสั่ง STOP เครื่องได้ทันที
+งานจริงควรตั้งระดับอย่างน้อย Read access หรือ HMI access และเก็บรหัสผ่าน Full access ไว้กับผู้รับผิดชอบระบบ
+</Callout>
+
+### 4.4 Overview
+
+หน้าสุดท้ายสรุปค่าทั้ง 3 ข้อ ตรวจแล้วกด **Finish**
+
+![หน้า Overview ของ PLC security settings สรุป Protection of confidential PLC data Disabled Only secure PG/PC communication allowed และ Full access no protection](./security-5-overview.webp)
+
+## ขั้นที่ 5 · ตั้ง IP ให้พอร์ต PROFINET
+
+TIA Portal จะเปลี่ยนเป็น **Project view** และเปิด **Device view** ของ CPU ให้
+ดับเบิลคลิกที่**พอร์ตสีเขียว**บนรูป CPU เพื่อเปิด Properties ของ PROFINET interface
+
+![Device view ของ PLC_Motor CPU 1511-1 PN ชี้ที่พอร์ต PROFINET สีเขียวบนรูป CPU](./device-view.webp)
+
+ใน Properties
+
+1. เลือก **Ethernet addresses**
+2. ที่ **Subnet** กด **Add new subnet** จะได้ PN/IE_1 (อุปกรณ์ที่อยู่ subnet เดียวกันจะเชื่อมกันได้ใน Network view)
+3. กรอก **IP address** และ **Subnet mask** เราใช้ 192.168.0.10 / 255.255.255.0
+
+![หน้า Ethernet addresses ของ PROFINET interface_1 เลือก Subnet PN/IE_1 IP address 192.168.0.10 Subnet mask 255.255.255.0](./ethernet-ip-address.webp)
+
+<Callout type="tip" title="ช่อง IP พิมพ์ทีละช่อง">
+ช่อง IP ของ TIA Portal แบ่งเป็น 4 ช่องย่อย ถ้าคลิกแล้วพิมพ์เลย ค่าใหม่จะไปต่อท้ายค่าเดิม เช่น จาก 1 กลายเป็น 110
+ให้ลบค่าเดิมในช่องนั้นก่อน แล้วค่อยพิมพ์
+</Callout>
+
+IP ที่ตั้งตรงนี้คือ IP ที่ CPU จะได้ **หลังจาก download** ครับ ยังไม่ใช่ IP ของ CPU จริงในตอนนี้
+และโน้ตบุ๊กที่ใช้ต่อ PLC ต้องอยู่วงเดียวกัน เช่น 192.168.0.20 / 255.255.255.0 ซึ่งเราจะทำให้ดูในบทถัดไป
+
+## ขั้นที่ 6 · Compile ให้ผ่าน
+
+คลิก **PLC_Motor** ใน Project tree แล้วกด **Ctrl+B** (หรือปุ่ม Compile บนแถบเครื่องมือ)
+ดูผลที่แท็บ **Info → Compile** ด้านล่าง
+
+![ผล Compile ของ PLC_Motor errors 0 warnings 2 คำเตือนคือ PLC_Motor does not contain a configured protection level และ CPU display ไม่มีรหัสผ่าน](./compile-result.webp)
+
+ของเรา **errors 0, warnings 2** และ warning ทั้ง 2 ข้อมาจากการที่เราไม่ตั้งรหัสผ่าน
+
+- **PLC_Motor does not contain a configured protection level:** มาจากการเลือก Full access ในขั้นที่ 4
+- **The S7-1500 CPU display does not contain any password protection:** หน้าจอบน CPU ยังไม่มีรหัสผ่าน ใครยืนหน้าตู้ก็กดเปลี่ยนค่าได้
+
+ในแล็บนี้รับได้ครับ แต่ถ้าเจอ warning 2 ข้อนี้ในโปรเจกต์ที่จะส่งมอบลูกค้า ให้กลับไปตั้งรหัสผ่านก่อน
+
+สุดท้ายกด **Ctrl+S** บันทึกโปรเจกต์ แถบสถานะด้านล่างจะขึ้นว่า The project Lab_Motor01 was saved successfully
+
+## สรุป
+
+| ขั้น | ทำอะไร | จุดที่ควรระวัง |
+|---|---|---|
+| 1 | Create new project | เลือก Path ด้วยปุ่ม ... และเปลี่ยน Author ก่อนส่งงาน |
+| 2–3 | Add new device | รหัสสินค้ากับเฟิร์มแวร์ต้องตรงกับ CPU จริงหรือ PLCSIM ที่ใช้ |
+| 4 | PLC security settings | Full access ใช้ได้แค่ในแล็บ งานจริงต้องตั้งรหัสผ่าน |
+| 5 | Ethernet addresses | IP นี้มีผลหลัง download และโน้ตบุ๊กต้องอยู่วงเดียวกัน |
+| 6 | Compile | errors ต้องเป็น 0 และ warning ต้องอธิบายได้ทุกข้อ |
+
+<Quote en="Zero errors is the minimum. Knowing why every warning is there is the job." kicker="// CLEAN COMPILE">
+errors 0 คือขั้นต่ำ **อธิบายได้ว่า warning แต่ละข้อมาจากไหน** คืองานของเรา
+</Quote>
+
+บทถัดไปเราจะตั้ง IP ให้โน้ตบุ๊กแล้ว Ping หา PLC และเขียน Ladder ตัวแรก (Start/Stop มอเตอร์) บนโปรเจกต์นี้ แล้วรันบน PLCSIM Advanced ครับ
+
+{/* ก่อนเผยแพร่: ไม่มีชื่อลูกค้า โค้ด PLC ของลูกค้า หรือภาพหน้างานจริง · ภาพทั้งหมดมาจากโปรเจกต์แล็บ Lab_Motor01 */}

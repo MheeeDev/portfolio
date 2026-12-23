@@ -1,0 +1,152 @@
+---
+import { Image } from 'astro:assets';
+import { render } from 'astro:content';
+import Base from '../../../layouts/Base.astro';
+import YouTube from '../../../components/YouTube.astro';
+import Callout from '../../../components/mdx/Callout.astro';
+import Checklist from '../../../components/mdx/Checklist.astro';
+import Quote from '../../../components/mdx/Quote.astro';
+import StatStrip from '../../../components/mdx/StatStrip.astro';
+import { formatDate, getCourses, getLessons, lessonParts, lessonUrl, url, type Course, type Lesson } from '../../../lib';
+
+export async function getStaticPaths() {
+  const courses = await getCourses();
+  const out = [];
+  for (const course of courses) {
+    const lessons = await getLessons(course.id);
+    lessons.forEach((lesson, i) => out.push({
+      params: { course: course.id, lesson: lessonParts(lesson).slug },
+      props: { course, lesson, lessons, prev: lessons[i - 1], next: lessons[i + 1] },
+    }));
+  }
+  return out;
+}
+
+interface Props { course: Course; lesson: Lesson; lessons: Lesson[]; prev?: Lesson; next?: Lesson }
+const { course, lesson, lessons, prev, next } = Astro.props;
+const d = lesson.data;
+const c = course.data;
+const mod = c.modules.find((m) => m.n === d.module);
+const { Content, headings } = await render(lesson);
+const toc = headings.filter((h) => h.depth === 2);
+const components = { YouTube, Callout, Checklist, Quote, StatStrip };
+const text = (lesson.body ?? '').replace(/<[^>]+>|[#*`>{}\[\]()]/g, '');
+const minutes = Math.max(1, Math.round(text.replace(/\s+/g, '').length / 900));
+const { course: cid, slug } = lessonParts(lesson);
+const shareImage = d.cover ? `og/learn/${cid}/${slug}.png` : undefined;
+const byNo = new Map(lessons.map((l) => [l.data.lesson, l]));
+const pageUrl = new URL(lessonUrl(lesson), Astro.site).href;
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'LearningResource',
+  name: d.title,
+  description: d.summary,
+  inLanguage: d.lang,
+  url: pageUrl,
+  isPartOf: { '@type': 'Course', name: c.title, url: new URL(url(`learn/${cid}/`), Astro.site).href },
+  isAccessibleForFree: d.free,
+  datePublished: d.date.toISOString(),
+};
+---
+<Base title={`${d.lesson} ${d.title} · ${c.title}`} description={d.summary} lang={d.lang} type="article" image={shareImage} jsonLd={jsonLd}>
+  <header class="hero">
+    <div class="wrap wide inner">
+      <p class="crumb" lang="th"><a href={url('learn/')} lang="en">Learn</a> / <a href={url(`learn/${cid}/`)}>{c.title}</a></p>
+      <p class="meta">
+        <span class="no" lang="en">บท {d.lesson}</span>
+        <span lang="th">โมดูล {d.module}{mod ? ` · ${mod.title}` : ''}</span>
+        {d.free && <span class="free" lang="en">FREE</span>}
+        <span lang="en">{minutes} min</span>
+        <time lang="en" datetime={d.date.toISOString().slice(0, 10)}>{formatDate(d.date)}</time>
+        {d.draft && <span class="draft" lang="en">Draft</span>}
+      </p>
+      <h1>{d.title}</h1>
+      <p class="lead">{d.summary}</p>
+    </div>
+  </header>
+
+  <div class="wrap wide">
+    {d.youtube ? <div class="media"><YouTube id={d.youtube} title={d.title} /></div>
+      : d.cover && <figure class="media cover"><Image src={d.cover} alt={d.coverAlt ?? ''} width={1600} /></figure>}
+
+    <div class="layout">
+      <article class="prose"><Content components={components} /></article>
+
+      <aside class="side no-print" lang="th">
+        <p class="side-title"><a href={url(`learn/${cid}/`)}>{c.title}</a></p>
+        {c.modules.map((m) => (
+          <details open={m.n === d.module}>
+            <summary><span lang="en">{m.n}</span> {m.title}</summary>
+            <ol>
+              {m.lessons.map((p) => {
+                const l = byNo.get(p.no);
+                return <li class:list={{ on: p.no === d.lesson, soon: !l }}>{l ? <a href={lessonUrl(l)}>{p.no} {l.data.title}</a> : <span>{p.no} {p.title}</span>}</li>;
+              })}
+            </ol>
+          </details>
+        ))}
+        {toc.length > 1 && (<>
+          <p class="side-title" lang="en">On this page</p>
+          <ol class="toc">{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>
+        </>)}
+      </aside>
+    </div>
+
+    <nav class="pager" aria-label="Lessons" lang="th">
+      {prev ? <a href={lessonUrl(prev)}><span lang="en">← บทก่อน</span>{prev.data.lesson} {prev.data.title}</a> : <a href={url(`learn/${cid}/`)}><span lang="en">← Course</span>ดูบทเรียนทั้งหมด</a>}
+      {next ? <a class="next" href={lessonUrl(next)}><span lang="en">บทถัดไป →</span>{next.data.lesson} {next.data.title}</a>
+        : <a class="next" href={url(`learn/${cid}/`)}><span lang="en">Next</span>บทถัดไปกำลังมา ดูโครงคอร์สทั้งหมด →</a>}
+    </nav>
+  </div>
+</Base>
+
+<style>
+  .hero { position: relative; padding: 2.6rem 0 2.2rem; background: radial-gradient(60rem 26rem at 80% -20%, var(--bg-glow), transparent 70%); }
+  .inner { max-width: 1100px; }
+  .crumb { margin: 0 0 1.2rem; font-size: 0.92rem; color: var(--muted); }
+  .crumb a { text-decoration: none; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin: 0; font-size: 0.86rem; color: var(--muted); }
+  .meta .no { font-family: Inter, sans-serif; font-weight: 800; padding: 0.1rem 0.6rem; border-radius: 6px; background: #14284b; color: #f5b800; }
+  .meta .free { font-family: var(--mono); background: #dff3e6; color: #1a7f45; border-radius: 6px; padding: 0 0.5rem; }
+  .meta time, .meta span:not(.no) { font-family: var(--mono); }
+  .draft { background: #fde8c8; color: #7a4a00; border-radius: 4px; padding: 0 0.45rem; }
+  h1 { font-size: clamp(1.8rem, 4.2vw, 3.2rem); font-weight: 800; margin: 0.8rem 0; max-width: 34ch; }
+  .lead { font-size: clamp(1.05rem, 1.8vw, 1.2rem); color: var(--muted); margin: 0; max-width: 52rem; }
+  .media { margin: 0 0 3rem; }
+  .cover { border-radius: 22px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .cover :global(img) { width: 100%; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 760px) 280px; justify-content: center; gap: 3.5rem; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 760px); } .side { position: static !important; } }
+  .side { position: sticky; top: 96px; align-self: start; font-size: 0.86rem; max-height: calc(100vh - 120px); overflow: auto; }
+  .side-title { font-weight: 700; margin: 0 0 0.6rem; }
+  .side-title a { color: var(--text); text-decoration: none; }
+  .side-title + details { margin-top: 0; }
+  details { border-bottom: 1px solid var(--line); padding: 0.4rem 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 0.2rem 0; }
+  summary span { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 6px; background: #14284b; color: #f5b800; font-size: 0.75rem; margin-right: 0.3rem; }
+  details ol, .toc { list-style: none; margin: 0.3rem 0 0.4rem; padding: 0; }
+  details li { padding: 0.25rem 0 0.25rem 0.6rem; border-left: 2px solid transparent; line-height: 1.45; }
+  details li a { color: var(--text); text-decoration: none; }
+  details li a:hover { color: var(--accent); }
+  details li.on { border-left-color: #f5b800; font-weight: 700; }
+  details li.soon { color: var(--muted); opacity: 0.7; }
+  .toc { border-left: 2px solid var(--line); margin-top: 0; }
+  .toc a { display: block; padding: 0.3rem 0 0.3rem 0.8rem; color: var(--muted); text-decoration: none; }
+  .toc a:hover { color: var(--text); }
+  .side-title:not(:first-child) { margin-top: 1.4rem; }
+
+  .prose { font-size: 1.06rem; min-width: 0; }
+  .prose :global(h2) { font-size: clamp(1.4rem, 2.6vw, 1.85rem); font-weight: 800; margin: 3rem 0 0.8rem; scroll-margin-top: 90px; }
+  .prose :global(h3) { font-size: 1.2rem; margin: 2.2rem 0 0.5rem; scroll-margin-top: 90px; }
+  .prose :global(img) { border: 1px solid var(--line); border-radius: var(--radius); margin: 1rem 0 0.3rem; }
+  .prose :global(li) { margin: 0.3rem 0; }
+  .prose :global(strong) { color: var(--text); }
+
+  .pager { max-width: 760px; margin: 3rem auto 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 600px) { .pager { grid-template-columns: 1fr; } }
+  .pager a { display: flex; flex-direction: column; gap: 0.3rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); text-decoration: none; font-weight: 600; }
+  .pager a span { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+  .pager a:hover { border-color: var(--accent); }
+  .pager .next { text-align: right; }
+</style>

@@ -2,14 +2,14 @@
 // A clip's thumbnail linking to its article, where the clip plays.
 import { formatDate, url, youtubeThumb, type Post } from '../lib';
 
-interface Props { post: Post }
-const { post } = Astro.props;
+interface Props { post: Post; id?: string; short?: boolean }
+const { post, id, short = false } = Astro.props;
 const d = post.data;
 const href = url(`blog/${post.id}/`);
 ---
-<article class="card spot" lang={d.lang}>
+<article class:list={['card spot', { short }]} lang={d.lang}>
   <a class="thumb" href={href} tabindex="-1" aria-hidden="true">
-    <img src={youtubeThumb(d.youtube!)} alt="" width="480" height="360" loading="lazy" decoding="async" />
+    <img src={youtubeThumb(id ?? d.youtube!)} alt="" width="480" height="360" loading="lazy" decoding="async" />
     <span class="icon"></span>
   </a>
   <div class="body">
@@ -22,6 +22,8 @@ const href = url(`blog/${post.id}/`);
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); transition: transform 0.2s, border-color 0.2s; }
   .card:hover { transform: translateY(-2px); border-color: var(--accent); }
   .thumb { display: block; position: relative; aspect-ratio: 16 / 9; background: #000; }
+  .short .thumb { aspect-ratio: 9 / 16; }
+  .short h3 { font-size: 0.95rem; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; }
   .icon { position: absolute; left: 50%; top: 50%; width: 52px; height: 36px; transform: translate(-50%, -50%); background: rgb(0 0 0 / 0.7); border-radius: 9px; }
   .icon::after { content: ''; position: absolute; left: 21px; top: 10px; border-style: solid; border-width: 8px 0 8px 13px; border-color: transparent transparent transparent #fff; }

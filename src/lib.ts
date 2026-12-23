@@ -71,3 +71,35 @@ export const formatDate = (d: Date) =>
 export const youtubeThumb = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
 export const slugify =(s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// ---------- Learn (courses and lessons, kept apart from the blog) ----------
+export type Course = CollectionEntry<'courses'>;
+export type Lesson = CollectionEntry<'lessons'>;
+
+/** Course slug and lesson slug from a lesson id like 'tia-portal-basics/lessons/first-project-cpu-ip'. */
+export const lessonParts = (l: Lesson) => {
+  const parts = l.id.replace(/\/index$/, '').split('/');
+  return { course: parts[0], slug: parts[parts.length - 1] };
+};
+export const lessonUrl = (l: Lesson) => {
+  const { course, slug } = lessonParts(l);
+  return url(`learn/${course}/${slug}/`);
+};
+
+/** Compare lesson numbers like '1.10' and '1.2' as numbers. */
+const lessonKey = (no: string) => no.split('.').map(Number);
+export const byLessonNo = (a: string, b: string) => {
+  const [x, y] = [lessonKey(a), lessonKey(b)];
+  return x[0] - y[0] || x[1] - y[1];
+};
+
+export async function getCourses(): Promise<Course[]> {
+  const all = await getCollection('courses', (c) => import.meta.env.DEV || !c.data.draft);
+  return all.sort((a, b) => a.data.order - b.data.order);
+}
+
+/** Published lessons of one course (all courses when omitted), in course order. */
+export async function getLessons(course?: string): Promise<Lesson[]> {
+  const all = await getCollection('lessons', (l) => (import.meta.env.DEV || !l.data.draft) && (!course || lessonParts(l).course === course));
+  return all.sort((a, b) => byLessonNo(a.data.lesson, b.data.lesson));
+}

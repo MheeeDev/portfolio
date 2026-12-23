@@ -1,0 +1,58 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHero from '../../components/PageHero.astro';
+import { getCourses, getLessons, lessonUrl, url } from '../../lib';
+
+const courses = await Promise.all(
+  (await getCourses()).map(async (c) => {
+    const lessons = await getLessons(c.id);
+    const planned = c.data.modules.reduce((n, m) => n + m.lessons.length, 0);
+    return { c, lessons, planned };
+  }),
+);
+---
+<Base title="Learn" description="บทเรียนทำตามทีละขั้น ด้วยภาพแคปจริงจากโปรแกรม เริ่มจาก TIA Portal เบื้องต้น" lang="th">
+  <PageHero eyebrow="Learn" title="บทเรียนทำตามทีละขั้น" titleLang="th" lang="th"
+    subtitle="เปิดโปรแกรมจริง ทำไปพร้อมกัน ทุกบทมีภาพแคปจริงและใช้โปรเจกต์เดียวกันต่อกันไป ไม่ต้องมี PLC จริงก็เรียนได้" />
+
+  <section class="wrap wide list">
+    {courses.map(({ c, lessons, planned }) => (
+      <article class="course spot">
+        <div class="badge" aria-hidden="true">
+          <span class="k" lang="en">COURSE {String(c.data.order).padStart(2, '0')}</span>
+          <span class="t" lang="en">TIA</span>
+          <span class="bar">{Array.from({ length: c.data.modules.length }, (_, i) => <i class:list={{ on: lessons.some((l) => l.data.module === i) }} />)}</span>
+        </div>
+        <div class="body" lang="th">
+          <p class="meta" lang="en">{c.data.level && <span>{c.data.level}</span>}<span>{c.data.modules.length} modules</span><span>{lessons.length} / {planned} lessons ready</span></p>
+          <h2><a href={url(`learn/${c.id}/`)}>{c.data.title}</a></h2>
+          {c.data.subtitle && <p class="sub">{c.data.subtitle}</p>}
+          <p>{c.data.summary}</p>
+          <ul class="chips">{c.data.tools.map((t) => <li class="chip">{t}</li>)}</ul>
+          <p class="cta">
+            <a class="btn primary" href={url(`learn/${c.id}/`)}>ดูบทเรียนทั้งหมด</a>
+            {lessons[0] && <a class="btn" href={lessonUrl(lessons[0])}>เริ่มบท {lessons[0].data.lesson} →</a>}
+          </p>
+        </div>
+      </article>
+    ))}
+  </section>
+</Base>
+
+<style>
+  .list { padding: 3rem 0 4rem; display: grid; gap: 1.5rem; }
+  .course { display: grid; grid-template-columns: 240px 1fr; gap: 2rem; padding: 1.6rem; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+  @media (max-width: 720px) { .course { grid-template-columns: 1fr; } }
+  .badge { display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.4rem; border-radius: 16px; background: #14284b; color: #fff; min-height: 220px; }
+  .badge .k { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.12em; color: #f5b800; }
+  .badge .t { font-family: Inter, sans-serif; font-weight: 800; font-size: 4rem; line-height: 1; color: #f5b800; }
+  .badge .bar { display: flex; gap: 4px; }
+  .badge i { flex: 1; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.18); }
+  .badge i.on { background: #f5b800; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0; font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+  h2 { margin: 0.5rem 0 0.2rem; font-size: clamp(1.5rem, 3vw, 2.1rem); }
+  h2 a { color: var(--text); text-decoration: none; }
+  h2 a:hover { color: var(--accent); }
+  .sub { margin: 0 0 0.6rem; color: var(--accent); font-weight: 600; }
+  .cta { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 1.2rem; }
+</style>

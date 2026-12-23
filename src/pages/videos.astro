@@ -7,7 +7,12 @@ import YouTube from '../components/YouTube.astro';
 import { categoryLabel, formatDate, getPosts, url } from '../lib';
 import { site } from '../site';
 
-const [latest, ...rest] = (await getPosts()).filter((p) => p.data.youtube);
+const posts = await getPosts();
+// Long clips: each article's main clip, then its extra clips. Shorts listed separately.
+const longs = posts.flatMap((p) => [p.data.youtube, ...(p.data.clips ?? [])].filter((id): id is string => !!id).map((id) => ({ id, post: p })));
+const shorts = posts.flatMap((p) => (p.data.shorts ?? []).map((id) => ({ id, post: p })));
+const [latestClip, ...rest] = longs;
+const latest = latestClip?.post;
 const channel = site.links.find((l) => l.label === 'YouTube');
 ---
 <Base title="Videos" description="Automation videos — each one comes with an article that explains it step by step.">
@@ -19,7 +24,7 @@ const channel = site.links.find((l) => l.label === 'YouTube');
     {latest ? (
       <>
         <article class="feature" lang={latest.data.lang}>
-          <div class="player"><YouTube id={latest.data.youtube!} title={latest.data.title} /></div>
+          <div class="player"><YouTube id={latestClip.id} title={latest.data.title} /></div>
           <div class="info">
             <p class="meta" lang="en">
               <span class="badge" lang="th">ล่าสุด</span>
@@ -34,7 +39,13 @@ const channel = site.links.find((l) => l.label === 'YouTube');
         {rest.length > 0 && (
           <>
             <h2 class="section-title more" lang="th">คลิปทั้งหมด</h2>
-            <div class="grid">{rest.map((p) => <VideoCard post={p} />)}</div>
+            <div class="grid">{rest.map((c) => <VideoCard post={c.post} id={c.id} />)}</div>
+          </>
+        )}
+        {shorts.length > 0 && (
+          <>
+            <h2 class="section-title more" lang="en">Shorts</h2>
+            <div class="grid shorts">{shorts.map((c) => <VideoCard post={c.post} id={c.id} short />)}</div>
           </>
         )}
       </>
@@ -64,6 +75,7 @@ const channel = site.links.find((l) => l.label === 'YouTube');
   .cat { color: var(--accent); font-weight: 600; }
   .more { margin-top: 4rem; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1.4rem; }
+  .grid.shorts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
   .empty { text-align: center; padding: 4rem 1rem; border: 1px dashed var(--line); border-radius: 20px; }
   .big-mark { font-size: 2.6rem; margin: 0; }
   .empty h2 { margin: 0.6rem 0 0.2rem; font-size: 1.6rem; }

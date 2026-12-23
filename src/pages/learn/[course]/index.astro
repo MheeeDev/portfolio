@@ -1,0 +1,75 @@
+---
+import { render } from 'astro:content';
+import Base from '../../../layouts/Base.astro';
+import PageHero from '../../../components/PageHero.astro';
+import { getCourses, getLessons, lessonUrl, url, type Course, type Lesson } from '../../../lib';
+
+export async function getStaticPaths() {
+  const courses = await getCourses();
+  return Promise.all(courses.map(async (course) => ({ params: { course: course.id }, props: { course, lessons: await getLessons(course.id) } })));
+}
+
+interface Props { course: Course; lessons: Lesson[] }
+const { course, lessons } = Astro.props;
+const d = course.data;
+const { Content } = await render(course);
+const byNo = new Map(lessons.map((l) => [l.data.lesson, l]));
+const planned = d.modules.reduce((n, m) => n + m.lessons.length, 0);
+---
+<Base title={d.title} description={d.summary} lang="th">
+  <PageHero eyebrow={`Learn · ${d.level ?? 'Course'}`} title={d.title} titleLang="th" lang="th" subtitle={d.subtitle}>
+    <p class="crumb" slot="before" lang="en"><a href={url('learn/')}>← All courses</a></p>
+    <p class="summary" lang="th">{d.summary}</p>
+    <ul class="chips">{d.tools.map((t) => <li class="chip">{t}</li>)}</ul>
+    <p class="stats" lang="en"><span><b>{d.modules.length}</b> modules</span><span><b>{lessons.length}</b> / {planned} lessons ready</span></p>
+  </PageHero>
+
+  <section class="wrap wide outline" lang="th">
+    {d.modules.map((m) => (
+      <div class="module">
+        <div class="mhead">
+          <span class="n" lang="en">{m.n}</span>
+          <div><p class="k" lang="en">MODULE {m.n}</p><h2>{m.title}</h2></div>
+        </div>
+        <ol>
+          {m.lessons.map((p) => {
+            const l = byNo.get(p.no);
+            return l ? (
+              <li class="ready"><a href={lessonUrl(l)}><span class="no">{p.no}</span><span class="tt">{l.data.title}</span>{l.data.free && <span class="tag free" lang="en">FREE</span>}<span class="go" aria-hidden="true">→</span></a></li>
+            ) : (
+              <li class="soon"><span class="no">{p.no}</span><span class="tt">{p.title}</span><span class="tag">เร็ว ๆ นี้</span></li>
+            );
+          })}
+        </ol>
+      </div>
+    ))}
+    <div class="note"><Content /></div>
+  </section>
+</Base>
+
+<style>
+  .crumb { margin: 0 0 1.2rem; font-size: 0.92rem; }
+  .crumb a { text-decoration: none; }
+  .summary { max-width: 52rem; color: var(--muted); margin: 0 0 1rem; }
+  .stats { display: flex; gap: 1.5rem; font-family: var(--mono); font-size: 0.9rem; color: var(--muted); margin: 1rem 0 0; }
+  .stats b { color: var(--text); font-size: 1.2rem; }
+  .outline { padding: 3rem 0 4rem; display: grid; gap: 1.2rem; max-width: 900px; }
+  .module { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
+  .mhead { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.3rem; border-bottom: 1px solid var(--line); }
+  .mhead .n { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #14284b; color: #f5b800; font-family: Inter, sans-serif; font-weight: 800; font-size: 1.5rem; flex: none; }
+  .mhead .k { margin: 0; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.1em; color: var(--muted); }
+  .mhead h2 { margin: 0; font-size: 1.25rem; }
+  ol { list-style: none; margin: 0; padding: 0.4rem 0; }
+  li > a, li.soon { display: flex; align-items: center; gap: 0.9rem; padding: 0.65rem 1.3rem; }
+  li > a { color: var(--text); text-decoration: none; }
+  li > a:hover { background: var(--accent-soft); }
+  li.soon { color: var(--muted); }
+  .no { font-family: var(--mono); font-size: 0.85rem; min-width: 2.4rem; color: var(--muted); }
+  .ready .no { color: var(--accent); font-weight: 600; }
+  .tt { flex: 1; }
+  .ready .tt { font-weight: 600; }
+  .tag { font-size: 0.75rem; padding: 0.1rem 0.55rem; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+  .tag.free { font-family: var(--mono); background: #dff3e6; color: #1a7f45; border-color: transparent; }
+  .go { color: var(--accent); }
+  .note { font-size: 0.88rem; color: var(--muted); margin-top: 0.5rem; }
+</style>

@@ -1,0 +1,43 @@
+---
+// A vertical YouTube Short: thumbnail until clicked, then the player from youtube-nocookie.com.
+import { youtubeThumb } from '../lib';
+interface Props { id: string; title?: string }
+const { id, title = 'YouTube Short' } = Astro.props;
+---
+<figure class="short">
+  <div class="frame" data-id={id} data-title={title}>
+    <button type="button" aria-label={`Play short: ${title}`}>
+      <img src={youtubeThumb(id)} alt="" width="480" height="360" loading="lazy" decoding="async" />
+      <span class="tag" lang="en">Shorts</span>
+      <span class="icon" aria-hidden="true"></span>
+    </button>
+  </div>
+  <figcaption><a href={`https://www.youtube.com/shorts/${id}`} rel="noopener" target="_blank">Watch on YouTube ↗</a></figcaption>
+</figure>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.short .frame').forEach((frame) => {
+    frame.querySelector('button')?.addEventListener('click', () => {
+      const { id = '', title = '' } = frame.dataset;
+      const f = document.createElement('iframe');
+      f.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+      f.title = title;
+      f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+      f.allowFullscreen = true;
+      frame.replaceChildren(f);
+    }, { once: true });
+  });
+</script>
+
+<style>
+  .short { margin: 0; width: 100%; max-width: 280px; }
+  .frame { position: relative; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; background: #000; box-shadow: var(--shadow); }
+  .frame button { all: unset; cursor: pointer; position: absolute; inset: 0; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; }
+  .frame :global(iframe) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .tag { position: absolute; left: 10px; top: 10px; font-family: var(--mono); font-size: 0.72rem; color: #fff; background: #ff0033; border-radius: 6px; padding: 0.1rem 0.45rem; }
+  .icon { position: absolute; left: 50%; top: 50%; width: 56px; height: 40px; transform: translate(-50%, -50%); background: rgb(0 0 0 / 0.7); border-radius: 10px; }
+  .icon::after { content: ''; position: absolute; left: 22px; top: 11px; border-style: solid; border-width: 9px 0 9px 14px; border-color: transparent transparent transparent #fff; }
+  .frame button:hover .icon { background: #f00; }
+  figcaption { font-size: 0.82rem; margin-top: 0.4rem; }
+</style>
