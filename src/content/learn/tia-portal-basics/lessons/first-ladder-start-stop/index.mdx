@@ -1,0 +1,221 @@
+---
+title: Ladder แรก วงจร Start/Stop มอเตอร์
+summary: เขียน Ladder วงแรกใน Main [OB1] วงจร Start/Stop มอเตอร์แบบค้างตัวเอง (self-holding) ตั้งแต่สร้าง Tag วางคอนแทค เปิดกิ่งขนาน Compile Download ลง PLCSIM Advanced แล้วกดทดสอบแบบ Online ให้เห็นเส้นเขียวไหลจริง
+date: 2026-12-23
+lesson: '1.3'
+module: 1
+free: true
+tags: [TIA Portal V20, LAD, Ladder, Start/Stop, Self-holding, PLCSIM Advanced]
+cover: ./cover.webp
+coverAlt: ภาพปกคอร์ส TIA Portal บทที่ 1.3 โมดูล 1 โปรเจกต์แรก หัวข้อ Ladder แรก Start/Stop มอเตอร์ ออกแบบแบบหน้าจอเขียนโปรแกรม มีแท็บ TIA PORTAL COURSE ตัวอย่างวงจร Ladder Start Stop Motor ภาพจริงของ TIA Portal V20 ตอน Monitor ที่ rung เป็นเส้นสีเขียวทั้งเส้น ป้าย Motor ON และตัวละคร iamautomationeng ใส่แว่นกับชุดหมีสีกรมท่ากำลังชี้ไปที่หน้าจอ
+draft: false
+---
+
+import Callout from '../../../../../components/mdx/Callout.astro';
+import Checklist from '../../../../../components/mdx/Checklist.astro';
+import Quote from '../../../../../components/mdx/Quote.astro';
+
+บทที่แล้ว PLC จำลองของเรา RUN ได้แล้ว แต่ข้างในยังไม่มีโปรแกรมอะไรเลยครับ
+บทนี้เราจะเขียน **Ladder วงแรก** กัน เป็นวงจรที่ช่างไฟฟ้าทุกคนรู้จัก คือ **Start/Stop มอเตอร์**
+
+กด Start มอเตอร์ติด ปล่อยมือแล้วมอเตอร์ยังติดอยู่ กด Stop มอเตอร์ดับ
+ถ้าเคยต่อวงจรคอนแทคเตอร์ที่มีหน้าสัมผัสช่วยค้างตัวเองมาก่อน จะเห็นว่าใน Ladder หน้าตาเหมือนกันเลย
+
+<Quote en="A Ladder rung reads like a wiring diagram: power flows from the left rail, through the contacts, to the coil." kicker="// TIA PORTAL V20 · EP.3">
+อ่าน Ladder เหมือนอ่านแบบไฟฟ้า **ไฟเดินจากรางซ้าย ผ่านคอนแทค ไปถึงคอยล์**
+</Quote>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมก่อนเริ่ม" items={[
+  'โปรเจกต์ Lab_Motor01 ที่ Download ลง PLCSIM Advanced ได้แล้วจากบท 1.2',
+  'Instance PLC_Motor ใน PLCSIM Advanced เปิดอยู่และเป็น RUN',
+  'โปรเจกต์ติ๊ก Support simulation during block compilation แล้ว (ทำไว้ในบท 1.2)',
+]} />
+
+สัญลักษณ์ 3 ตัวที่ใช้ในบทนี้
+
+| สัญลักษณ์ | ชื่อ | ทำงานยังไง |
+|---|---|---|
+| `-\| \|-` | คอนแทคปกติเปิด (NO) | บิตเป็น 1 ไฟผ่าน บิตเป็น 0 ไฟไม่ผ่าน |
+| `-\|/\|-` | คอนแทคปกติปิด (NC) | บิตเป็น 0 ไฟผ่าน บิตเป็น 1 ไฟไม่ผ่าน |
+| `-( )-` | คอยล์ (Coil) | ถ้ามีไฟมาถึง บิตเป็น 1 ถ้าไม่มี บิตเป็น 0 |
+
+## ขั้นที่ 1 · สร้าง Tag ให้ปุ่มกับมอเตอร์
+
+ก่อนเขียนโปรแกรม เราตั้งชื่อให้ขาเข้าและขาออกก่อน จะได้เขียน `"Start"` แทน `%I0.0` ซึ่งอ่านง่ายกว่ามาก
+
+1. ใน Project tree เปิด **PLC tags** แล้วดับเบิลคลิก **Default tag table**
+2. พิมพ์ 3 แถวนี้ในช่อง `<Add new>` ทีละแถว
+
+| Name | Data type | Address | Comment |
+|---|---|---|---|
+| Start | Bool | %I0.0 | Start push button (NO) |
+| Stop | Bool | %I0.1 | Stop push button (NO in this lab) |
+| Motor | Bool | %Q0.0 | Motor contactor coil |
+
+![Default tag table ใน TIA Portal V20 มี Tag Start %I0.0 Stop %I0.1 และ Motor %Q0.0 ชนิด Bool พร้อม Comment](./tag-table.webp)
+
+- **%I** คือขาเข้า (Input) เช่น ปุ่มกด เซนเซอร์
+- **%Q** คือขาออก (Output) เช่น คอยล์คอนแทคเตอร์ หลอดไฟ
+- เลขหลังจุดคือบิตที่เท่าไรในไบต์นั้น %I0.1 จึงเป็นบิตที่ 1 ของไบต์ขาเข้าที่ 0
+
+<Callout type="tip" title="ตารางมีคอลัมน์เยอะจนรก">
+ตารางจริงมีคอลัมน์เรื่อง HMI และ Supervision อีกหลายช่อง บทนี้ยังไม่ใช้
+คลิกขวาที่หัวตาราง เลือก **Show/Hide** แล้วเอาติ๊กออก จะเหลือแค่ช่องที่ต้องดู
+</Callout>
+
+## ขั้นที่ 2 · เปิด Main [OB1]
+
+1. เปิด **Program blocks** แล้วดับเบิลคลิก **Main [OB1]**
+2. ด้านบนของตัวแก้ไขมีปุ่มลัด **NO / NC / Coil** เรียงกันอยู่ ใช้ 3 ปุ่มนี้เกือบทั้งบท
+3. **Network 1** ยังว่าง มีแค่เส้นรางซ้ายกับเส้นแนวนอน
+
+![เปิด Main OB1 ในตัวแก้ไข LAD มีปุ่มลัด NO NC Coil ด้านบน และ Network 1 ที่ยังว่าง](./main-ob1-empty.webp)
+
+**OB1** คือบล็อกที่ CPU เรียกวนซ้ำไม่หยุดตลอดเวลาที่เป็น RUN รอบละไม่กี่มิลลิวินาที
+โปรแกรมที่ใส่ใน OB1 จึงถูกเช็กใหม่ตลอดเวลา
+
+## ขั้นที่ 3 · วาง Start, Stop และ Motor
+
+1. คลิกเส้นใน Network 1 แล้วกดปุ่ม **NO** จะได้คอนแทคที่ยังขึ้น `<??.?>` สีแดง
+   ดับเบิลคลิก `<??.?>` พิมพ์ `"Start"` แล้วกด Enter
+2. กดปุ่ม **NC** ต่อท้าย ใส่ `"Stop"`
+3. กดปุ่ม **Coil** ใส่ `"Motor"` คอยล์จะไปอยู่ชิดขวาเอง
+
+![rung แรกวาง Start คอนแทค NO Stop คอนแทค NC และคอยล์ Motor ต่อกันแบบอนุกรม](./rung-series.webp)
+
+ถึงตรงนี้วงจรใช้ได้แล้ว แต่ต้อง**กด Start ค้างไว้** มอเตอร์ถึงจะติด ปล่อยมือเมื่อไรมอเตอร์ก็ดับ
+งานจริงไม่มีใครยืนกดปุ่มค้างไว้ทั้งวัน ขั้นต่อไปจึงต้องทำให้มันค้างตัวเอง
+
+<Callout type="note" title="Title ของ Network เปลี่ยนเอง">
+ตอนวางคอยล์ TIA เอา Comment ของ Tag Motor มาใส่เป็นชื่อ Network ให้เอง (Motor contactor coil)
+ไม่ต้องตกใจ เดี๋ยวขั้นที่ 4 เราจะตั้งชื่อใหม่
+</Callout>
+
+## ขั้นที่ 4 · เพิ่มกิ่งขนานให้มอเตอร์ค้างตัวเอง
+
+เราจะเอาคอนแทคของ Motor เองมาต่อ**ขนาน**กับปุ่ม Start
+พอมอเตอร์ติดแล้ว ไฟจะเดินผ่านกิ่ง Motor แทน ถึงปล่อยปุ่ม Start มอเตอร์ก็ยังติดอยู่ เรียกวงจรนี้ว่า **self-holding** หรือ **seal-in**
+
+1. คลิกเส้นที่อยู่หน้าคอนแทค Start แล้วกดปุ่ม **Open branch** (ลูกศรชี้ลง) จะมีกิ่งใหม่แตกลงมาด้านล่าง
+2. กดปุ่ม **NO** บนกิ่งนั้น แล้วใส่ `"Motor"`
+3. **ลากปลายลูกศรของกิ่ง** ขึ้นไปวางบนเส้นหลัก**ระหว่าง Start กับ Stop** เส้นจะเชื่อมกันเป็นสี่เหลี่ยม
+4. ดับเบิลคลิกชื่อ Network ตั้งเป็น **Motor Start/Stop (self-holding)** แล้วเขียน Comment สั้น ๆ ว่าวงจรนี้ทำอะไร
+
+![Network 1 ชื่อ Motor Start Stop self-holding มี Comment และมีคอนแทค Motor ต่อขนานกับ Start](./rung-self-holding.webp)
+
+<Callout type="tip" title="ใส่ชื่อและ Comment ทุก Network">
+วันนี้วงจรมีแค่บรรทัดเดียวก็จริง แต่พอโปรแกรมมี 50 Network ชื่อกับ Comment จะช่วยให้คนที่มาแก้ต่อ (ซึ่งอาจเป็นตัวเราเองในอีก 6 เดือน) อ่านรู้เรื่อง
+</Callout>
+
+เสร็จแล้วกด **Ctrl+S** บันทึก
+
+## ขั้นที่ 5 · Compile
+
+คลิก **PLC_Motor** ใน Project tree แล้วกด **Ctrl+B** ดูผลที่แท็บ **Info → Compile**
+
+1. **Compiling finished (errors: 0; warnings: 1)** แปลว่าผ่าน
+2. Warning ที่ขึ้นคือ **Inputs or outputs are used that do not exist in the configured hardware**
+
+![ผล Compile errors 0 warnings 1 และข้อความ Inputs or outputs are used that do not exist in the configured hardware](./compile-warning-io.webp)
+
+Warning นี้ขึ้นเพราะ **CPU 1511-1 PN ไม่มีขาเข้าออกในตัว** และในบท 1.1 เรายังไม่ได้ใส่โมดูล DI/DQ ลงไป
+TIA จึงเตือนว่า %I0.0, %I0.1 และ %Q0.0 ยังไม่ได้ผูกกับขาจริงขาไหน
+ในแล็บที่ใช้ PLCSIM ข้ามไปได้ แต่ถ้าเป็นตู้จริงต้องเพิ่มโมดูล I/O ใน Device configuration ก่อน
+
+## ขั้นที่ 6 · Download
+
+ยังเลือก PLC_Motor อยู่ กด **Ctrl+L**
+
+1. หน้า **Load preview** จะเหลือแถว **Software · Download software to device** เพราะ Hardware ไม่ได้แก้อะไร
+2. กด **Load** แล้ว **Finish**
+
+![หน้า Load preview แถว Software Download software to device แบบ Consistent download แล้วกด Load](./load-preview-software.webp)
+
+รอบนี้ TIA โหลดเฉพาะโปรแกรม CPU ยัง RUN อยู่ได้ ไม่ต้องสั่ง STOP ก่อน
+
+## ขั้นที่ 7 · เปิด Monitor ดูไฟเดิน
+
+ใน Main [OB1] กด **Ctrl+T** (หรือปุ่มแว่นตา **Monitoring on/off**) TIA จะ Go online ให้เอง
+
+1. คอนแทค **Stop** (NC) เป็นสีเขียว เพราะยังไม่มีใครกด Stop บิตเป็น 0 คอนแทค NC จึงให้ไฟผ่าน
+2. คอยล์ **Motor** ยังเป็นเส้นประสีฟ้า เพราะ Start ยังไม่ถูกกด ไฟจึงยังมาไม่ถึง
+
+![Monitor วงจร Start Stop เส้นเขียวผ่านคอนแทค Stop แต่ Motor ยังเป็นเส้นประสีฟ้า](./monitor-motor-off.webp)
+
+| สีตอน Monitor | ความหมาย |
+|---|---|
+| เส้นทึบสีเขียว | มีไฟมาถึงจุดนั้น หรือคอนแทคนั้นให้ไฟผ่าน |
+| เส้นประสีฟ้า | ไม่มีไฟ หรือคอนแทคนั้นตัดอยู่ |
+
+## ขั้นที่ 8 · กด Start
+
+เราไม่มีปุ่มจริง จึงใช้คำสั่ง **Modify** สั่งค่าบิตแทน
+
+1. คลิกขวาที่คอนแทค **Start** แล้วเลือก **Modify**
+2. เลือก **Modify to 1** (หรือคลิกคอนแทคแล้วกด **Ctrl+F2**)
+
+![คลิกขวาที่คอนแทค Start เลือก Modify แล้วเลือก Modify to 1 Ctrl+F2](./modify-start-to-1.webp)
+
+ทั้ง rung เป็นสีเขียวทันที
+
+1. Start เป็น 1 ไฟผ่าน
+2. ไฟไหลไปถึงคอยล์ **Motor = 1** มอเตอร์ติด และคอนแทค Motor บนกิ่งล่างก็เขียวตามไปด้วย
+
+![Start เป็น 1 rung เป็นสีเขียวทั้งเส้น คอยล์ Motor ทำงาน](./start-1-motor-on.webp)
+
+## ขั้นที่ 9 · ปล่อยปุ่ม Start
+
+ปุ่มกดจริงเด้งกลับเมื่อปล่อยมือ เราจึงสั่ง Start กลับเป็น 0 ด้วย **Ctrl+F3** (Modify to 0)
+
+1. คอนแทค Start กลับเป็นเส้นประสีฟ้า
+2. แต่ไฟยังเดินผ่าน**กิ่ง Motor** ได้ เพราะ Motor เป็น 1 อยู่แล้ว
+3. คอยล์ Motor จึง**ยังติดอยู่** นี่คือการค้างตัวเอง
+
+![Start กลับเป็น 0 แต่ไฟยังผ่านกิ่ง Motor คอยล์ Motor ยังทำงานอยู่](./start-0-motor-holds.webp)
+
+## ขั้นที่ 10 · กด Stop
+
+คลิกคอนแทค **Stop** แล้วกด **Ctrl+F2** (Stop = 1)
+
+1. คอนแทค NC เปิดวงจร ไฟถูกตัด
+2. Motor ดับ ทั้ง rung กลับเป็นเส้นประสีฟ้า
+
+![Stop เป็น 1 คอนแทค NC ตัดวงจร Motor ดับ rung กลับเป็นเส้นประสีฟ้า](./stop-1-motor-off.webp)
+
+ลองปล่อย Stop กลับเป็น 0 ด้วย Ctrl+F3 จะเห็นว่ามอเตอร์**ไม่ติดขึ้นมาเอง** เพราะกิ่ง Motor หลุดไปแล้ว ต้องกด Start ใหม่เท่านั้น
+นี่เป็นพฤติกรรมที่เราต้องการ ไฟดับแล้วกลับมา หรือคนปล่อยปุ่ม Stop เครื่องก็ไม่ควรเดินเองโดยไม่มีใครสั่ง
+
+<Callout type="safety" title="ปุ่ม Stop ในตู้จริงนิยมใช้แบบ NC">
+แล็บนี้สมมติว่าปุ่ม Stop เป็นแบบ NO (กด = 1) เราจึงเขียนคอนแทค NC ในโปรแกรม
+แต่ในตู้จริง ปุ่ม Stop และ E-Stop นิยมต่อเป็น**หน้าสัมผัส NC** เข้าขา PLC (ปกติ = 1) แล้วในโปรแกรมใช้คอนแทค **NO** แทน
+ถ้าสายหลุดหรือขาด ขาเข้าจะกลายเป็น 0 เอง มอเตอร์ก็หยุด ปลอดภัยกว่าการรอให้สัญญาณ 1 มาถึง
+อย่าลืมว่า **สัญลักษณ์ในโปรแกรมกับชนิดของปุ่มจริงเป็นคนละเรื่องกัน** ต้องดูแบบไฟฟ้าก่อนเขียนทุกครั้ง
+</Callout>
+
+<Callout type="note" title="Modify ขาเข้าได้เฉพาะใน PLCSIM">
+ที่เรา Modify %I0.0 ได้ เพราะ PLC จำลองไม่มีการ์ดขาเข้าจริงมาเขียนทับ
+บน PLC จริง CPU จะอ่านค่าจากขาจริงทุกรอบสแกน ค่าที่ Modify จะหายทันที ต้องกดปุ่มจริง หรือใช้ **Force** ซึ่งต้องระวังมากเพราะสั่งเครื่องจักรจริงได้
+</Callout>
+
+ทดสอบเสร็จแล้วกด **Ctrl+M** (Go offline) แล้ว **Ctrl+S** บันทึก
+
+## สรุป
+
+| สถานะ | Start | Stop | Motor | เกิดอะไรขึ้น |
+|---|---|---|---|---|
+| เริ่มต้น | 0 | 0 | 0 | ไฟผ่าน Stop (NC) แต่ยังไม่ถึงคอยล์ |
+| กด Start | 1 | 0 | **1** | ไฟผ่าน Start ไปถึงคอยล์ |
+| ปล่อย Start | 0 | 0 | **1** | ไฟผ่านกิ่ง Motor ค้างตัวเอง |
+| กด Stop | 0 | 1 | 0 | Stop (NC) ตัดวงจร |
+| ปล่อย Stop | 0 | 0 | 0 | ไม่ติดเอง ต้องกด Start ใหม่ |
+
+<Quote en="Start sets it, the Motor contact holds it, Stop breaks it." kicker="// SELF-HOLDING">
+**Start สั่งติด คอนแทค Motor ค้างไว้ Stop ตัดออก**
+</Quote>
+
+จบโมดูล 1 แล้วครับ ตอนนี้เรามีโปรเจกต์ที่สร้างเอง โหลดลง PLC เอง และเขียน Ladder ที่ทำงานได้จริงแล้ว
+โมดูลถัดไปเราจะเริ่มจาก**ชนิดข้อมูลและการตั้งชื่อ Tag** ให้เป็นระบบ ก่อนไปต่อที่ Timer, Counter และ Watch table สำหรับทดสอบ I/O แบบที่ใช้หน้างานจริง
+
+{/* ก่อนเผยแพร่: ไม่มีชื่อลูกค้า โค้ด PLC ของลูกค้า หรือภาพหน้างานจริง · ภาพทั้งหมดมาจากโปรเจกต์แล็บ Lab_Motor01 · ไม่มีภาพที่มีชื่อผู้ใช้ Windows */}
