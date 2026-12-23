@@ -1,0 +1,219 @@
+---
+title: Download ลง PLCSIM Advanced แล้ว Go online
+summary: เอาโปรเจกต์ Lab_Motor01 จากบท 1.1 ไป Download ลง PLC จำลองใน PLCSIM Advanced V7.0 สั่ง CPU เป็น RUN แล้ว Go online ให้ขึ้นเขียวทั้งโปรเจกต์ พร้อมวิธีแก้ error "cannot be simulated" ที่มือใหม่เจอกันเกือบทุกคน
+date: 2026-12-23
+lesson: '1.2'
+module: 1
+free: true
+tags: [TIA Portal V20, PLCSIM Advanced, S7-1500, Download, Go online]
+cover: ./cover.webp
+coverAlt: ภาพปกคอร์ส TIA Portal บทที่ 1.2 โมดูล 1 โปรเจกต์แรก หัวข้อ Download ลง PLCSIM และ Go online ออกแบบแบบหน้าจอเขียนโปรแกรม มีแท็บ TIA PORTAL COURSE ตัวอย่างวงจร Ladder Start Stop Motor ภาพจริงของ TIA Portal V20 ตอน Online ที่แถบเป็นสีส้มและมีติ๊กสีเขียว ป้าย RUN และตัวละคร iamautomationeng ใส่แว่นกับชุดหมีสีกรมท่ากำลังชี้ไปที่หน้าจอ
+draft: false
+---
+
+import Callout from '../../../../../components/mdx/Callout.astro';
+import Checklist from '../../../../../components/mdx/Checklist.astro';
+import Quote from '../../../../../components/mdx/Quote.astro';
+
+บทที่แล้วเราได้โปรเจกต์ที่ compile ผ่าน แต่ทุกอย่างยังอยู่แค่ในคอมครับ
+บทนี้จะเอาโปรเจกต์นั้น**ลงไปใน PLC** แล้วต่อเข้าไปดูว่า PLC ทำงานอยู่จริง
+
+ไม่ต้องมี PLC จริง เพราะเราจะใช้ **S7-PLCSIM Advanced** สร้าง CPU S7-1500 จำลองขึ้นมาในเครื่อง
+ขั้นตอน Download กับ Go online ที่เห็นในบทนี้ใช้กับ PLC จริงได้เหมือนกันเกือบทุกขั้น
+
+<Quote en="Download puts your project into the PLC. Go online lets you look inside while it runs." kicker="// TIA PORTAL V20 · EP.2">
+**Download** คือส่งโปรเจกต์ลง PLC ส่วน **Go online** คือเปิดดูข้างใน PLC ตอนที่มันกำลังทำงาน
+</Quote>
+
+## สิ่งที่ต้องมี
+
+<Checklist title="เตรียมก่อนเริ่ม" items={[
+  'โปรเจกต์ Lab_Motor01 จากบท 1.1 ที่ compile ผ่านแล้ว',
+  'S7-PLCSIM Advanced บทนี้ใช้ V7.0 Upd1 ที่รองรับ CPU 1511-1 PN เฟิร์มแวร์ V2.9',
+  'ไม่ต้องมีสายแลน และไม่ต้องตั้ง IP โน้ตบุ๊ก เพราะเราจะต่อผ่านช่องทางจำลองภายในเครื่อง',
+]} />
+
+| รายการ | ค่า |
+|---|---|
+| โปรเจกต์ | Lab_Motor01 |
+| อุปกรณ์ | PLC_Motor · CPU 1511-1 PN · IP 192.168.0.10 |
+| ชื่อ Instance ใน PLCSIM | PLC_Motor |
+| Online Access | PLCSIM |
+
+## ขั้นที่ 1 · เปิด PLCSIM Advanced แล้วเลือก Online Access
+
+เปิด **S7-PLCSIM Advanced** จะได้หน้าต่างเล็ก ๆ ชื่อ **Control Panel**
+
+1. ที่ **Online Access** เลือก **PLCSIM**
+2. คลิก **Start Simulated PLC Instance** เพื่อเปิดช่องสร้าง PLC จำลอง
+
+![PLCSIM Advanced V7.0 Control Panel เลือก Online Access เป็น PLCSIM และชี้ที่ Start Simulated PLC Instance](./plcsim-control-panel.webp)
+
+Online Access มี 3 แบบ บทนี้ใช้แบบแรก
+
+| แบบ | ใช้ตอนไหน |
+|---|---|
+| **PLCSIM** | TIA Portal กับ PLC จำลองอยู่ในเครื่องเดียวกัน คุยกันภายในเครื่อง ไม่ผ่านการ์ดแลน |
+| TCP/IP Single Adapter | ให้ PLC จำลองออกไปทางการ์ดแลนใบเดียว เช่น ให้ HMI หรือ SCADA อีกเครื่องมาต่อ |
+| TCP/IP Multiple Adapter | ใช้การ์ดแลนเสมือนของ PLCSIM ใช้ได้หลายวง เหมาะกับแล็บที่มีหลาย PLC |
+
+<Callout type="tip" title="ทำไมเราเลือก PLCSIM">
+IP ของแล็บคือ 192.168.0.10 ซึ่งบังเอิญอยู่วงเดียวกับเราเตอร์ที่บ้านและที่ออฟฟิศหลายที่
+ถ้าใช้แบบ TCP/IP แล้วในวงแลนมีอุปกรณ์จริงใช้ IP นี้อยู่ก่อน จะชนกันได้
+แบบ PLCSIM ไม่ออกไปนอกเครื่องเลย จึงไม่ต้องห่วงเรื่องนี้
+</Callout>
+
+## ขั้นที่ 2 · สร้าง PLC จำลอง
+
+1. **Instance name** ตั้งเป็น PLC_Motor (ใช้ชื่อเดียวกับใน TIA จะได้ไม่สับสน)
+2. **PLC family** เลือก **S7-1500**
+3. กด **Start**
+
+![ตั้ง Instance name เป็น PLC_Motor PLC family เป็น S7-1500 แล้วกด Start](./plcsim-new-instance.webp)
+
+รอสักพักจะมี Instance ขึ้นมาในรายการ ไฟซ้ายสุดเป็น**สีเหลือง**แปลว่า CPU อยู่ในโหมด STOP
+และ IP ยังเป็น **192.168.0.1** ซึ่งเป็นค่าเริ่มต้น เพราะยังไม่ได้ Download อะไรลงไป
+
+![PLC_Motor ขึ้นในรายการ Active PLC Instance ไฟสีเหลือง STOP IP 192.168.0.1](./plcsim-instance-stop.webp)
+
+## ขั้นที่ 3 · สั่ง Download to device
+
+กลับมาที่ TIA Portal เปิดโปรเจกต์ Lab_Motor01
+
+1. คลิก **PLC_Motor** ใน Project tree
+2. เปิดเมนู **Online**
+3. เลือก **Download to device** หรือกด **Ctrl+L**
+
+![เมนู Online ของ TIA Portal V20 เลือก PLC_Motor ใน Project tree แล้วชี้ที่ Download to device Ctrl+L](./online-menu-download.webp)
+
+## ขั้นที่ 4 · เลือกช่องทางแล้วค้นหา PLC
+
+ครั้งแรกที่ Download จะขึ้นหน้า **Extended download to device** ให้บอกว่าจะต่อ PLC ผ่านทางไหน
+
+1. **PG/PC interface** เลือก **PLCSIM** (ถ้าเปิด PLCSIM Advanced ไว้แล้ว ส่วนใหญ่จะเลือกให้เอง)
+2. **Connection to interface/subnet** เลือก **PN/IE_1** ที่เราสร้างไว้ในบท 1.1
+3. กด **Start search**
+4. จะเจอ **CPU-1500 Simulation** ที่ 192.168.0.10 และเส้นจากรูปโน้ตบุ๊กไปหา PLC เปลี่ยนเป็นสีเขียว
+5. กด **Load**
+
+![หน้า Extended download to device เลือก PG/PC interface PLCSIM Connection PN/IE_1 กด Start search เจอ CPUcommon CPU-1500 Simulation 192.168.0.10 แล้วกด Load](./extended-download-search.webp)
+
+ถ้าเป็น PLC จริง ช่อง PG/PC interface จะเลือกการ์ดแลนของโน้ตบุ๊กแทน PLCSIM ส่วนขั้นอื่นเหมือนเดิม
+
+## ขั้นที่ 5 · หน้าต่างเตือน certificate
+
+ก่อนโหลด TIA จะขึ้นเตือนว่า **"PLC_Motor" might not be a trustworthy device** มีเหตุผล 2 ข้อ
+
+- IP ของอุปกรณ์ไม่ตรงกับ IP ใน certificate
+- อุปกรณ์ใช้ certificate ที่เซ็นเอง (self-signed)
+
+![หน้าต่าง Establish connection to device เตือนว่า PLC_Motor might not be a trustworthy device และชี้ปุ่ม Connect](./trust-certificate.webp)
+
+PLC ตัวนี้เป็น PLC จำลองที่เราเพิ่งสร้าง จึงกด **Connect** ได้เลย
+
+<Callout type="safety" title="กับ PLC จริง อย่ากด Connect โดยไม่ดู">
+หน้าต่างนี้มีไว้กันไม่ให้เรา Download ลง PLC ผิดตัว
+หน้างานจริงให้เช็กก่อนว่า IP และชื่ออุปกรณ์ตรงกับเครื่องที่ตั้งใจจะต่อ ถ้าไม่แน่ใจให้กด Abort connection
+</Callout>
+
+## ขั้นที่ 6 · Load preview
+
+TIA จะตรวจทุกอย่างก่อนโหลด แล้วสรุปในหน้า **Load preview**
+บรรทัด **Simulated module** บอกว่ากำลังจะโหลดลง PLC จำลอง ถ้าทุกบรรทัดมีติ๊กสีฟ้า กด **Load**
+
+![หน้า Load preview ขึ้น Ready for loading Simulated module The loading will be performed from a simulated PLC แล้วกด Load](./load-preview.webp)
+
+## เจอ error: 'Main [OB1]' cannot be simulated
+
+ตอนเราทำจริง รอบแรก**โหลดไม่ผ่าน**ครับ หน้า Load results ขึ้นกากบาทสีแดง
+
+![หน้า Load results ขึ้น Error while loading Loading has been aborted และ Error downloading to module CPUcommon](./load-error.webp)
+
+ปิดหน้าต่างนี้แล้วดูสาเหตุที่แท็บ **Info → General** ด้านล่าง จะเจอข้อความนี้
+
+![แท็บ Info General ขึ้นว่า Main OB1 cannot be simulated If the block is a library block use a library with simulation support](./info-cannot-simulate.webp)
+
+สาเหตุคือโปรเจกต์ที่สร้างใหม่**ยังไม่ได้เปิดให้ compile แบบรองรับการจำลอง**
+TIA จึงไม่ยอมโหลดบล็อกลง PLCSIM วิธีแก้มีขั้นเดียว
+
+1. คลิกขวาที่ชื่อโปรเจกต์ **Lab_Motor01** บนสุดของ Project tree แล้วเลือก **Properties** และไปที่แท็บ **Protection**
+2. ติ๊ก **Support simulation during block compilation**
+3. กด **OK** แล้ว **Ctrl+S** บันทึก
+
+![หน้า Properties ของโปรเจกต์ Lab_Motor01 แท็บ Protection ติ๊ก Support simulation during block compilation แล้วกด OK](./support-simulation.webp)
+
+<Callout type="tip" title="ติ๊กไว้ตั้งแต่สร้างโปรเจกต์">
+ช่องนี้เป็นค่าของทั้งโปรเจกต์ ติ๊กครั้งเดียวก็ใช้ได้กับทุก PLC ในโปรเจกต์นั้น
+ถ้ารู้ว่าจะทดสอบกับ PLCSIM ให้ติ๊กไว้ตั้งแต่สร้างโปรเจกต์เลย จะได้ไม่ต้องเจอ error นี้
+</Callout>
+
+## ขั้นที่ 7 · โหลดใหม่แล้วสั่ง RUN
+
+คลิก **PLC_Motor** แล้วกด **Ctrl+L** อีกครั้ง รอบนี้ TIA จำช่องทางที่เลือกไว้แล้ว จึงข้ามไปหน้า Load preview ให้กด **Load** ได้เลย
+
+ถ้าผ่าน หน้า **Load results** จะขึ้นว่า
+
+1. **Downloading to device completed without error**
+2. แถว **Start modules** เปลี่ยน Action จาก No action เป็น **Start module** เพื่อสั่ง CPU เป็น RUN หลังโหลดเสร็จ
+3. กด **Finish**
+
+![หน้า Load results ขึ้น Downloading to device completed without error เลือก Start module แล้วกด Finish](./load-results-start.webp)
+
+แท็บ Info จะไล่ให้ดูว่าโหลดอะไรลงไปบ้าง จนถึง **PLC_Motor started** และ **Loading completed (errors: 0; warnings: 0)**
+
+![แท็บ Info แสดงรายการโหลด Hardware configuration Main Default tag table PLC_Motor started และ Loading completed errors 0 warnings 0](./info-loading-completed.webp)
+
+## ขั้นที่ 8 · Go online
+
+คลิก **PLC_Motor** แล้วกด **Ctrl+K** (หรือปุ่ม **Go online** บนแถบเครื่องมือ)
+
+1. แถบหัวหน้าต่างเปลี่ยนเป็น**สีส้ม** แปลว่าตอนนี้เรากำลังดูของใน PLC ไม่ใช่แค่ไฟล์ในคอม
+2. ทุกรายการใน Project tree มี**ติ๊กเขียวและวงกลมเขียว** แปลว่าของในโปรเจกต์ตรงกับของใน PLC
+3. ปุ่ม **Go offline** ใช้ได้แล้ว
+
+![TIA Portal ตอน Online แถบหัวเป็นสีส้ม Project tree มีติ๊กเขียวและวงกลมเขียว และปุ่ม Go offline](./online-green.webp)
+
+ไอคอนใน Project tree ตอน Online อ่านแบบนี้
+
+| ไอคอน | ความหมาย |
+|---|---|
+| ติ๊กเขียว / วงกลมเขียว | ของในโปรเจกต์กับของใน PLC ตรงกัน |
+| วงกลมที่มีสีส้มปน | ของในคอมกับใน PLC ไม่ตรงกัน เช่น แก้บล็อกในคอมแล้วยังไม่ได้ Download |
+| ประแจสีแดง | อุปกรณ์มี error ให้ไปดูที่ Online & diagnostics |
+
+## ขั้นที่ 9 · เช็กว่า CPU เป็น RUN
+
+ดับเบิลคลิก **Online & diagnostics** ใต้ PLC_Motor
+
+1. แผง **CPU operator panel** ด้านขวา ไฟ **RUN / STOP** เป็นสีเขียว ตรงนี้มีปุ่มสั่ง RUN และ STOP ด้วย
+2. **Mode selector: RUN**
+
+ส่วน Cycle time ด้านล่างบอกว่าโปรแกรมวนรอบหนึ่งใช้เวลาเท่าไร ตอนนี้ยังไม่มีโค้ดเลยจึงอยู่ที่ประมาณ 1 ms
+
+![หน้า Online & diagnostics ของ CPU 1511-1 PN แผง CPU operator panel ไฟ RUN STOP สีเขียว Mode selector RUN และ Cycle time ประมาณ 1 ms](./online-diagnostics-run.webp)
+
+กลับไปดูที่ PLCSIM Advanced ไฟซ้ายสุดเปลี่ยนเป็น**สีเขียว** และ IP เปลี่ยนเป็น **192.168.0.10** ตามที่ตั้งไว้ในบท 1.1
+นี่คือหลักฐานว่า Hardware configuration ที่เราตั้งใน TIA ลงไปอยู่ใน PLC แล้วจริง ๆ
+
+![PLCSIM Advanced Instance PLC_Motor ไฟสีเขียว RUN และ IP เปลี่ยนเป็น 192.168.0.10](./plcsim-run.webp)
+
+เสร็จแล้วกด **Ctrl+M** (Go offline) แล้ว **Ctrl+S** บันทึกโปรเจกต์
+ปล่อย PLC_Motor ใน PLCSIM ให้รันไว้ก็ได้ บทถัดไปจะใช้ต่อ
+
+## สรุป
+
+| ขั้น | ทำอะไร | จุดที่ควรระวัง |
+|---|---|---|
+| 1–2 | สร้าง Instance ใน PLCSIM Advanced | Online Access แบบ PLCSIM ไม่ชนกับแลนจริง |
+| 3–4 | Download (Ctrl+L) แล้ว Start search | PG/PC interface ต้องเป็น PLCSIM และ subnet เป็น PN/IE_1 |
+| 5 | เตือน certificate | แล็บกด Connect ได้ งานจริงต้องเช็กว่าเป็นเครื่องที่ตั้งใจ |
+| 6–7 | Load แล้ว Start module | ถ้าขึ้น cannot be simulated ให้ติ๊ก Support simulation ใน Properties ของโปรเจกต์ |
+| 8–9 | Go online (Ctrl+K) | หัวต้องเป็นสีส้ม ติ๊กต้องเขียวทั้งหมด และ CPU ต้องเป็น RUN |
+
+<Quote en="Green ticks mean the project and the PLC agree. Anything else means one of them changed." kicker="// ONLINE CHECK">
+ติ๊กเขียวแปลว่า**โปรเจกต์กับ PLC ตรงกัน** ถ้าเห็นสีอื่น แปลว่ามีฝั่งใดฝั่งหนึ่งถูกแก้ไป
+</Quote>
+
+บทถัดไปเราจะเขียน **Ladder แรก** วงจร Start/Stop มอเตอร์ลงใน Main [OB1] แล้ว Download ลง PLC_Motor ตัวเดิม และกดปุ่มดูผลแบบ Online ครับ
+
+{/* ก่อนเผยแพร่: ไม่มีชื่อลูกค้า โค้ด PLC ของลูกค้า หรือภาพหน้างานจริง · ภาพทั้งหมดมาจากโปรเจกต์แล็บ Lab_Motor01 · ไม่มีภาพที่มีชื่อผู้ใช้ Windows */}
