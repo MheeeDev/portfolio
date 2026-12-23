@@ -1,7 +1,7 @@
 ---
 title: TIA Portal เบื้องต้น
 subtitle: จากโปรเจกต์เปล่า จนรันได้จริงบน PLCSIM
-summary: เรียน TIA Portal V20 กับ S7-1500 ทีละบท ด้วยภาพแคปจริงทุกขั้น ทุกบทใช้โปรเจกต์เดียวกันต่อกันไป ไม่ต้องมี PLC จริง เริ่มจากสร้างโปรเจกต์ จนเขียน Ladder, FB, SCL, PID และต่อ SCADA ได้
+summary: เรียน TIA Portal V20 กับ S7-1500 ทีละบท ด้วยภาพแคปจริงทุกขั้น ทุกบทใช้โปรเจกต์เดียวกันต่อกันไป ไม่ต้องมี PLC จริง เริ่มจากสร้างโปรเจกต์ จนเขียน LAD (Ladder), FB, PID และต่อ SCADA ได้
 order: 1
 level: เริ่มต้น
 tools: [TIA Portal V20, PLCSIM Advanced, S7-1500]
@@ -44,11 +44,10 @@ modules:
   - n: 5
     title: สื่อสารกับอุปกรณ์อื่น
     lessons:
-      - { no: '5.1', title: SCL เบื้องต้น สำหรับคนที่เขียน LAD เป็นแล้ว }
-      - { no: '5.2', title: PUT/GET ระหว่าง S7-1500 สองตัว }
-      - { no: '5.3', title: Modbus TCP ด้วย MB_SERVER }
-      - { no: '5.4', title: OPC UA Server บน S7-1500 }
-      - { no: '5.5', title: Access Control และ Users & Roles }
+      - { no: '5.1', title: PUT/GET ระหว่าง S7-1500 สองตัว }
+      - { no: '5.2', title: Modbus TCP ด้วย MB_SERVER }
+      - { no: '5.3', title: OPC UA Server บน S7-1500 }
+      - { no: '5.4', title: Access Control และ Users & Roles }
   - n: 6
     title: HMI และ SCADA
     lessons:
